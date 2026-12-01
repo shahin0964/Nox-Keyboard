@@ -162,6 +162,15 @@ class SuggestionEngine {
           candidates.add(SuggestionCandidate(text: nw));
         }
       }
+      // Smart sentence starters right after '.', '।', '?', '!'
+      if (candidates.isEmpty && RegExp(r'[.।?!]\s*$').hasMatch(contextBefore)) {
+        final starters = (languageCode == 'bn_avro' || languageCode == 'bn_BD')
+            ? const ['আমি', 'কেমন', 'ভালো']
+            : const ['I', 'Thank', 'How'];
+        for (final s in starters) {
+          candidates.add(SuggestionCandidate(text: s));
+        }
+      }
       if (tokens.isNotEmpty) {
         final twoWords = tokens.length >= 2
             ? '${tokens[tokens.length - 2]} ${tokens.last}'

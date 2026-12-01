@@ -38,5 +38,14 @@ void main() {
       expect(engine.getExactWord('vlo'), 'ভালো');
       expect(engine.getExactWord('shomossha'), 'সমস্যা');
     });
+
+    test('Reverse-phonetic & consecutive vowel rules', () {
+      expect(engine.parse('tui'), 'তুই');
+      expect(engine.parse('bhai'), 'ভাই');
+      expect(engine.getPhoneticSuggestions('valobasa').contains('ভালোবাসা'), true);
+      expect(engine.getPhoneticSuggestions('obostha').contains('অবস্থা'), true);
+      expect(engine.getPhoneticSuggestions('dhakar').contains('ঢাকার'), true);
+      expect(engine.getPhoneticSuggestions('banglades').contains('বাংলাদেশ'), true);
+    });
   });
 }

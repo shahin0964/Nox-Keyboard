@@ -44,6 +44,22 @@ class AutocorrectService {
     'prolly': 'probably',
     'gonna': 'going to',
     'wanna': 'want to',
+    'ive': "I've",
+    'isnt': "isn't",
+    'arent': "aren't",
+    'wasnt': "wasn't",
+    'werent': "weren't",
+    'hasnt': "hasn't",
+    'havent': "haven't",
+    'doesnt': "doesn't",
+    'thats': "that's",
+    'whats': "what's",
+    'heres': "here's",
+    'theres': "there's",
+    'wheres': "where's",
+    'lets': "let's",
+    'youll': "you'll",
+    'theyll': "they'll",
     'ভালবাসা': 'ভালোবাসা',
     'ভাল': 'ভালো',
     'বাংলাদেস': 'বাংলাদেশ',
@@ -70,6 +86,7 @@ class AutocorrectService {
   }
 
   String? findCorrection(String input, String languageCode) {
+    if (input == 'i' && languageCode.startsWith('en')) return 'I';
     if (input.length < 2) return null;
     final lower = input.toLowerCase();
 

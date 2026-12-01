@@ -78,6 +78,8 @@ void main() {
         nextWordEnabled: true,
       );
       expect(avroBilingual.any((c) => c.text == 'office'), true);
+      expect(AutocorrectService().findCorrection('thats', 'en_US'), "that's");
+      expect(AutocorrectService().findCorrection('i', 'en_US'), 'I');
     });
   });
 }

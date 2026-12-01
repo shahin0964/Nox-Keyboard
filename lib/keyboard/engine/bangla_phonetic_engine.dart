@@ -313,12 +313,31 @@ class BanglaPhoneticEngine {
       }
     }
 
-    // 3. Ensure direct transliteration of typed letters is always prioritized before prefix completions
+    // 3. Reverse-phonetic O(1) lookup across all 18,000+ Bangla words
+    if (clean.length >= 2) {
+      final skeletonHits = dict.searchBnPhonetic(clean, transliterated, limit: limit);
+      for (final sh in skeletonHits) {
+        if (!results.contains(sh)) {
+          results.add(sh);
+          if (results.length >= limit) return results.take(limit).toList();
+        }
+      }
+    }
+
+    // 3b. Smart Bangla inflection/suffix composition (e.g. dhakar -> ঢাকার, desher -> দেশের)
+    if (clean.length >= 4 && results.isEmpty) {
+      final inflected = _tryInflectedBangla(clean, dict);
+      if (inflected != null && !results.contains(inflected)) {
+        results.add(inflected);
+      }
+    }
+
+    // 4. Ensure direct transliteration of typed letters is always available
     if (transliterated.isNotEmpty && !results.contains(transliterated)) {
       results.add(transliterated);
     }
 
-    // 4. Prefix matches in Banglish dictionary (suggestions only)
+    // 5. Prefix matches in Banglish dictionary (suggestions only)
     for (final entry in _dictionary.entries) {
       if (results.length >= limit) break;
       if (entry.key.startsWith(clean) && !results.contains(entry.value)) {
@@ -326,7 +345,7 @@ class BanglaPhoneticEngine {
       }
     }
 
-    // 5. Prefix completions in full 18k Bangla dictionary (suggestions only)
+    // 6. Prefix completions in full 18k Bangla dictionary (suggestions only)
     if (results.length < limit && transliterated.isNotEmpty && clean.length >= 2) {
       final bnPrefixes = dict.searchPrefix(transliterated, 'bn_BD', limit: limit);
       for (final bp in bnPrefixes) {
@@ -338,6 +357,39 @@ class BanglaPhoneticEngine {
     }
 
     return results.take(limit).toList();
+  }
+
+  String? _tryInflectedBangla(String clean, DictionaryService dict) {
+    const suffixes = [
+      MapEntry('gulo', 'গুলো'),
+      MapEntry('der', 'দের'),
+      MapEntry('er', 'ের'),
+      MapEntry('te', 'তে'),
+      MapEntry('ke', 'কে'),
+      MapEntry('ra', 'রা'),
+      MapEntry('ta', 'টা'),
+      MapEntry('ti', 'টি'),
+      MapEntry('ay', 'ায়'),
+    ];
+    for (final s in suffixes) {
+      if (clean.endsWith(s.key) && clean.length - s.key.length >= 2) {
+        final rootRoman = clean.substring(0, clean.length - s.key.length);
+        final rootBn = _dictionary[rootRoman] ??
+            dict.searchBnPhonetic(rootRoman, parse(rootRoman), limit: 1).firstOrNull;
+        if (rootBn != null && rootBn.isNotEmpty) {
+          final last = rootBn[rootBn.length - 1];
+          if (s.key == 'er' &&
+              (last == 'া' || last == 'ি' || last == 'ী' || last == 'ু' || last == 'ূ' || last == 'ে' || last == 'ো')) {
+            return '${rootBn}র';
+          }
+          if (s.key == 'ay' && last == 'া') {
+            return '${rootBn}য়';
+          }
+          return '$rootBn${s.value}';
+        }
+      }
+    }
+    return null;
   }
 
   List<String> _generatePhoneticVariants(String base) {
@@ -432,6 +484,8 @@ class BanglaPhoneticEngine {
 
       if (lower == 'y' && i > 0 && _isVowel(input[i - 1].toLowerCase())) {
         buffer.write('য়');
+      } else if (char == 'o' && (i == 0 || _isVowel(input[i - 1].toLowerCase()))) {
+        buffer.write(i == 0 ? 'অ' : 'ও');
       } else if (isUpper && _upperSingleMap.containsKey(char)) {
         buffer.write(_upperSingleMap[char]);
       } else if (_singleMap.containsKey(lower)) {
@@ -448,6 +502,8 @@ class BanglaPhoneticEngine {
   static const Map<String, String> _fourLetterMap = {
     'shch': 'শ্ছ',
     'kkhy': 'ক্ষ্য',
+    'shth': 'ষ্ঠ',
+    'shhn': 'ষ্ণ',
   };
 
   static bool _isVowel(String c) {
@@ -476,12 +532,11 @@ class BanglaPhoneticEngine {
     'shl': 'শ্ল',
     'shk': 'ষ্ক',
     'sht': 'ষ্ট',
-    'shth': 'ষ্ঠ',
-    'shhn': 'ষ্ণ',
     'shp': 'ষ্প',
     'sph': 'স্ফ',
     'sth': 'স্থ',
     'skh': 'স্খ',
+    'shh': 'ষ',
     'rri': 'ঋ',
     'kri': 'কৃ',
     'pri': 'পৃ',
@@ -499,7 +554,6 @@ class BanglaPhoneticEngine {
     'ph': 'ফ',
     'bh': 'ভ',
     'sh': 'শ',
-    'shh': 'ষ',
     'aa': 'া',
     'ee': 'ী',
     'oo': 'ূ',
@@ -597,23 +651,36 @@ class BanglaPhoneticEngine {
 
   String _postProcess(String str) {
     if (str.isEmpty) return str;
-    // Replace standalone initial kar with full vowel
-    final Map<String, String> initialVowelMap = {
+    const Map<String, String> karToFullVowel = {
       'া': 'আ',
       'ি': 'ই',
       'ী': 'ঈ',
       'ু': 'উ',
       'ূ': 'ঊ',
+      'ৃ': 'ঋ',
       'ে': 'এ',
       'ৈ': 'ঐ',
       'ো': 'ও',
       'ৌ': 'ঔ',
     };
+    const Set<String> fullVowels = {
+      'অ', 'আ', 'ই', 'ঈ', 'উ', 'ঊ', 'ঋ', 'এ', 'ঐ', 'ও', 'ঔ',
+    };
 
-    if (initialVowelMap.containsKey(str.substring(0, 1))) {
-      str = initialVowelMap[str.substring(0, 1)]! + str.substring(1);
+    final sb = StringBuffer();
+    String prev = '';
+    for (int i = 0; i < str.length; i++) {
+      final ch = str[i];
+      if (karToFullVowel.containsKey(ch) &&
+          (i == 0 || karToFullVowel.containsKey(prev) || fullVowels.contains(prev))) {
+        final full = karToFullVowel[ch]!;
+        sb.write(full);
+        prev = full;
+      } else {
+        sb.write(ch);
+        prev = ch;
+      }
     }
-
-    return str;
+    return sb.toString();
   }
 }

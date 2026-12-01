@@ -18,6 +18,7 @@ class DictionaryService {
   final Map<String, Map<String, List<String>>> _prefixBuckets = {};
   final Map<String, Map<int, List<String>>> _lengthBuckets = {};
   final Map<String, Map<String, String>> _deleteIndex = {};
+  final Map<String, List<String>> _bnPhoneticIndex = {};
   final Map<String, Future<void>> _loadingFutures = {};
 
   static String _groupFor(String languageCode) {
@@ -153,6 +154,20 @@ class DictionaryService {
     _prefixBuckets[group] = prefix;
     _lengthBuckets[group] = lengths;
     _deleteIndex[group] = deletes;
+
+    if (group == 'bn') {
+      _bnPhoneticIndex.clear();
+      for (final w in words) {
+        if (w.isEmpty) continue;
+        final skel = banglaToPhoneticSkeleton(w);
+        if (skel.isNotEmpty) {
+          final bucket = _bnPhoneticIndex.putIfAbsent(skel, () => []);
+          if (bucket.length < 30) {
+            bucket.add(w);
+          }
+        }
+      }
+    }
   }
 
   List<String> getWordsForLanguage(String languageCode) {
@@ -281,5 +296,272 @@ class DictionaryService {
       }
     }
     return matches;
+  }
+
+  /// Searches the 18,000+ Bangla dictionary using a phonetic consonant-skeleton index
+  /// so any Banglish spelling variation (e.g. valobasa, somossa, porikha, obostha)
+  /// resolves to the right Bangla word in O(1) time.
+  List<String> searchBnPhonetic(String roman, String parsedBangla, {int limit = 5}) {
+    _ensureSyncIndices('bn');
+    final skel = romanToPhoneticSkeleton(roman);
+    if (skel.isEmpty) return const [];
+
+    final List<String> candidates = [];
+    final HashSet<String> seen = HashSet<String>();
+    void collect(List<String>? list) {
+      if (list == null) return;
+      for (final w in list) {
+        if (seen.add(w)) candidates.add(w);
+      }
+    }
+
+    collect(_bnPhoneticIndex[skel]);
+
+    // Fuzzy phonetic fallback: 1-char deletion on skeleton (catches dropped/extra Banglish letters)
+    if (candidates.length < limit && skel.length >= 3) {
+      for (int i = 0; i < skel.length; i++) {
+        final del = '${skel.substring(0, i)}${skel.substring(i + 1)}';
+        collect(_bnPhoneticIndex[del]);
+        if (candidates.length >= 18) break;
+      }
+    }
+
+    // Skeleton prefix fallback (e.g. typing "banglade" finds "বাংলাদেশ")
+    if (candidates.length < limit && skel.length >= 3) {
+      for (final entry in _bnPhoneticIndex.entries) {
+        if (entry.key.startsWith(skel) && entry.key.length <= skel.length + 2) {
+          collect(entry.value);
+          if (candidates.length >= 18) break;
+        }
+      }
+    }
+
+    if (candidates.isEmpty) return const [];
+
+    final parsedVowels = _extractBanglaVowels(parsedBangla);
+    final scored = <MapEntry<String, double>>[];
+
+    for (int i = 0; i < candidates.length; i++) {
+      final word = candidates[i];
+      final wordSkel = banglaToPhoneticSkeleton(word);
+      final wordVowels = _extractBanglaVowels(word);
+      double score = i * 0.5;
+      if (word == parsedBangla) {
+        score -= 50.0;
+      } else if (wordSkel == skel) {
+        score -= 20.0;
+      }
+      if (wordVowels == parsedVowels) {
+        score -= 10.0;
+      } else if (parsedVowels.isNotEmpty && wordVowels.isNotEmpty) {
+        if (wordVowels[0] == parsedVowels[0]) score -= 3.0;
+        if (wordVowels.length == parsedVowels.length) score -= 2.0;
+      }
+      if ((word.length - parsedBangla.length).abs() <= 1) {
+        score -= 1.5;
+      }
+      scored.add(MapEntry(word, score));
+    }
+
+    scored.sort((a, b) => a.value.compareTo(b.value));
+    return scored.take(limit).map((e) => e.key).toList();
+  }
+
+  static String _extractBanglaVowels(String s) {
+    final sb = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      final c = s[i];
+      switch (c) {
+        case 'আ':
+        case 'া':
+          sb.write('a');
+          break;
+        case 'ই':
+        case 'ঈ':
+        case 'ি':
+        case 'ী':
+          sb.write('i');
+          break;
+        case 'উ':
+        case 'ঊ':
+        case 'ু':
+        case 'ূ':
+          sb.write('u');
+          break;
+        case 'এ':
+        case 'ে':
+          sb.write('e');
+          break;
+        case 'ও':
+        case 'ো':
+          sb.write('o');
+          break;
+        case 'ঐ':
+        case 'ৈ':
+          sb.write('oi');
+          break;
+        case 'ঔ':
+        case 'ৌ':
+          sb.write('ou');
+          break;
+      }
+    }
+    return sb.toString();
+  }
+
+  static String banglaToPhoneticSkeleton(String bn) {
+    final sb = StringBuffer();
+    String last = '';
+    void addCh(String ch) {
+      if (ch.isEmpty || ch == last) return;
+      sb.write(ch);
+      last = ch;
+    }
+
+    for (int i = 0; i < bn.length; i++) {
+      final ch = bn[i];
+      // Keep leading vowel only
+      if (i == 0) {
+        if (ch == 'অ' || ch == 'ও') { addCh('o'); continue; }
+        if (ch == 'আ') { addCh('a'); continue; }
+        if (ch == 'ই' || ch == 'ঈ') { addCh('i'); continue; }
+        if (ch == 'উ' || ch == 'ঊ') { addCh('u'); continue; }
+        if (ch == 'এ' || ch == 'ঐ') { addCh('e'); continue; }
+        if (ch == 'ঔ') { addCh('o'); continue; }
+      }
+      switch (ch) {
+        case 'ক':
+        case 'খ':
+        case 'ক্ষ':
+          addCh('k');
+          break;
+        case 'গ':
+        case 'ঘ':
+          addCh('g');
+          break;
+        case 'ঙ':
+        case 'ং':
+        case 'ন':
+        case 'ণ':
+        case 'ঞ':
+          addCh('n');
+          break;
+        case 'চ':
+        case 'ছ':
+          addCh('c');
+          break;
+        case 'জ':
+        case 'ঝ':
+        case 'য':
+          addCh('j');
+          break;
+        case 'ট':
+        case 'ঠ':
+        case 'ত':
+        case 'থ':
+        case 'ৎ':
+          addCh('t');
+          break;
+        case 'ড':
+        case 'ঢ':
+        case 'দ':
+        case 'ধ':
+          addCh('d');
+          break;
+        case 'প':
+        case 'ফ':
+          addCh('p');
+          break;
+        case 'ব':
+        case 'ভ':
+          addCh('b');
+          break;
+        case 'ম':
+          addCh('m');
+          break;
+        case 'র':
+        case 'ড়':
+        case 'ঢ়':
+          addCh('r');
+          break;
+        case 'ল':
+          addCh('l');
+          break;
+        case 'শ':
+        case 'ষ':
+        case 'স':
+          addCh('s');
+          break;
+        case 'হ':
+          addCh('h');
+          break;
+        case 'য়':
+          addCh('y');
+          break;
+        case '্য':
+          // Ya-phala: optional in Banglish (e.g. somossa vs shomoshya), skip
+          break;
+        case '্র':
+          addCh('r');
+          break;
+      }
+    }
+    return sb.toString();
+  }
+
+  static String romanToPhoneticSkeleton(String roman) {
+    var s = roman.toLowerCase().trim();
+    if (s.isEmpty) return '';
+
+    // Normalize common digraphs before stripping vowels
+    s = s
+        .replaceAll('kkh', 'k')
+        .replaceAll('kh', 'k')
+        .replaceAll('gh', 'g')
+        .replaceAll('ng', 'n')
+        .replaceAll('chh', 'c')
+        .replaceAll('ch', 'c')
+        .replaceAll('jh', 'j')
+        .replaceAll('shh', 's')
+        .replaceAll('sh', 's')
+        .replaceAll('th', 't')
+        .replaceAll('dh', 'd')
+        .replaceAll('ph', 'p')
+        .replaceAll('bh', 'b')
+        .replaceAll('v', 'b')
+        .replaceAll('f', 'p')
+        .replaceAll('z', 'j')
+        .replaceAll('q', 'k')
+        .replaceAll('x', 'ks')
+        .replaceAll('w', 'b');
+
+    final sb = StringBuffer();
+    String last = '';
+    void addCh(String ch) {
+      if (ch.isEmpty || ch == last) return;
+      sb.write(ch);
+      last = ch;
+    }
+
+    for (int i = 0; i < s.length; i++) {
+      final ch = s[i];
+      if (i == 0 && (ch == 'a' || ch == 'e' || ch == 'i' || ch == 'o' || ch == 'u')) {
+        if (ch == 'o' || ch == 'u') {
+          addCh(ch);
+        } else if (ch == 'e') {
+          addCh('e');
+        } else {
+          addCh(ch);
+        }
+        continue;
+      }
+      if (ch == 'a' || ch == 'e' || ch == 'i' || ch == 'o' || ch == 'u') {
+        continue;
+      }
+      if (RegExp(r'[a-z]').hasMatch(ch)) {
+        addCh(ch);
+      }
+    }
+    return sb.toString();
   }
 }
