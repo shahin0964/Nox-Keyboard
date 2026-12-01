@@ -131,7 +131,7 @@ class _TypingSettingsScreenState extends State<TypingSettingsScreen> {
                 ),
                 _glassDivider(),
                 ModernSwitchTile(
-                  icon: CupertinoIcons.space,
+                  icon: Icons.space_bar_rounded,
                   iconColor: const Color(0xFF00E5FF),
                   title: 'Auto-Space after Punctuation',
                   subtitle: 'Insert space automatically after , . । ? !',
