@@ -5,6 +5,9 @@ class LanguageModel {
   final String flag;
   final bool isRtl;
   final bool hasPhonetic;
+  final String script;
+  final bool supportsAutoCap;
+  final String dictionaryGroup;
 
   const LanguageModel({
     required this.code,
@@ -13,6 +16,9 @@ class LanguageModel {
     required this.flag,
     this.isRtl = false,
     this.hasPhonetic = false,
+    this.script = 'Latin',
+    this.supportsAutoCap = false,
+    this.dictionaryGroup = 'en',
   });
 
   static const LanguageModel englishUs = LanguageModel(
@@ -22,6 +28,9 @@ class LanguageModel {
     flag: '🇺🇸',
     isRtl: false,
     hasPhonetic: false,
+    script: 'Latin',
+    supportsAutoCap: true,
+    dictionaryGroup: 'en',
   );
 
   static const LanguageModel englishUk = LanguageModel(
@@ -31,6 +40,9 @@ class LanguageModel {
     flag: '🇬🇧',
     isRtl: false,
     hasPhonetic: false,
+    script: 'Latin',
+    supportsAutoCap: true,
+    dictionaryGroup: 'en',
   );
 
   static const LanguageModel banglaAvro = LanguageModel(
@@ -40,6 +52,9 @@ class LanguageModel {
     flag: '🇧🇩',
     isRtl: false,
     hasPhonetic: true,
+    script: 'Bengali',
+    supportsAutoCap: false,
+    dictionaryGroup: 'bn',
   );
 
   static const LanguageModel bangla = LanguageModel(
@@ -49,6 +64,9 @@ class LanguageModel {
     flag: '🇧🇩',
     isRtl: false,
     hasPhonetic: false,
+    script: 'Bengali',
+    supportsAutoCap: false,
+    dictionaryGroup: 'bn',
   );
 
   static const LanguageModel hindi = LanguageModel(
@@ -58,6 +76,9 @@ class LanguageModel {
     flag: '🇮🇳',
     isRtl: false,
     hasPhonetic: false,
+    script: 'Devanagari',
+    supportsAutoCap: false,
+    dictionaryGroup: 'hi',
   );
 
   static const LanguageModel arabic = LanguageModel(
@@ -67,6 +88,9 @@ class LanguageModel {
     flag: '🇸🇦',
     isRtl: true,
     hasPhonetic: false,
+    script: 'Arabic',
+    supportsAutoCap: false,
+    dictionaryGroup: 'ar',
   );
 
   static const LanguageModel urdu = LanguageModel(
@@ -76,6 +100,9 @@ class LanguageModel {
     flag: '🇵🇰',
     isRtl: true,
     hasPhonetic: false,
+    script: 'Arabic',
+    supportsAutoCap: false,
+    dictionaryGroup: 'ur',
   );
 
   static List<LanguageModel> get supportedLanguages => [

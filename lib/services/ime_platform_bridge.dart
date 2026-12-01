@@ -18,6 +18,7 @@ class ImePlatformBridge {
   void Function(String text, bool isFinal)? onVoiceResultCallback;
   void Function(String error)? onVoiceErrorCallback;
   void Function(String state)? onVoiceStateCallback;
+  void Function(int level)? onTrimMemoryCallback;
   void Function(String route)? onNavigateRouteCallback;
   void Function(int percent, int downloaded, int total)? onOtaProgressCallback;
   void Function(String status, String message)? onOtaCompleteCallback;
@@ -70,6 +71,9 @@ class ImePlatformBridge {
           break;
         case 'onVoiceState':
           onVoiceStateCallback?.call(call.arguments as String? ?? 'idle');
+          break;
+        case 'onTrimMemory':
+          onTrimMemoryCallback?.call((call.arguments as num?)?.toInt() ?? 0);
           break;
       }
     });

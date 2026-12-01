@@ -46,6 +46,9 @@ void main() {
       expect(engine.getPhoneticSuggestions('obostha').contains('অবস্থা'), true);
       expect(engine.getPhoneticSuggestions('dhakar').contains('ঢাকার'), true);
       expect(engine.getPhoneticSuggestions('banglades').contains('বাংলাদেশ'), true);
+      expect(engine.parse('kormo'), 'কর্ম');
+      expect(engine.parse('dhormo'), 'ধর্ম');
+      expect(engine.parse('ortho'), 'অর্থ');
     });
   });
 }

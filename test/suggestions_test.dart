@@ -80,6 +80,8 @@ void main() {
       expect(avroBilingual.any((c) => c.text == 'office'), true);
       expect(AutocorrectService().findCorrection('thats', 'en_US'), "that's");
       expect(AutocorrectService().findCorrection('i', 'en_US'), 'I');
+      DictionaryService().evictUnusedLanguages('en_US');
+      expect(DictionaryService().containsExact('hello', 'en_US'), true);
     });
   });
 }

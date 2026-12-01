@@ -78,6 +78,25 @@ class DictionaryService {
     return _loadingFutures[group] ??= _loadGroup(group);
   }
 
+  /// Frees RAM for inactive language packs while retaining active language (+ 'en' for bilingual Avro).
+  void evictUnusedLanguages(String activeLanguageCode) {
+    final activeGroup = _groupFor(activeLanguageCode);
+    final keep = <String>{activeGroup, 'en'};
+    final keysToRemove = _assetWords.keys.where((g) => !keep.contains(g)).toList();
+    for (final g in keysToRemove) {
+      _assetWords.remove(g);
+      _wordSets.remove(g);
+      _wordRanks.remove(g);
+      _prefixBuckets.remove(g);
+      _lengthBuckets.remove(g);
+      _deleteIndex.remove(g);
+      _loadingFutures.remove(g);
+      if (g == 'bn') {
+        _bnPhoneticIndex.clear();
+      }
+    }
+  }
+
   Future<void> _loadGroup(String group) async {
     try {
       final raw = await rootBundle.loadString(_assetForGroup(group));

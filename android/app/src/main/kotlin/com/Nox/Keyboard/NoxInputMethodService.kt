@@ -493,6 +493,13 @@ class NoxInputMethodService : InputMethodService() {
         super.onFinishInputView(finishingInput)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            channel?.invokeMethod("onTrimMemory", level)
+        }
+    }
+
     private fun performHaptic(durationMs: Long) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

@@ -201,6 +201,7 @@ class KeyboardEngine extends ChangeNotifier {
     });
 
     _langManager.addListener(() {
+      DictionaryService().evictUnusedLanguages(_langManager.currentLanguage.code);
       DictionaryService().ensureLoaded(_langManager.currentLanguage.code).then((_) {
         _updateSuggestions();
         notifyListeners();
@@ -209,6 +210,10 @@ class KeyboardEngine extends ChangeNotifier {
       _updateSuggestions();
       notifyListeners();
     });
+
+    _bridge.onTrimMemoryCallback = (_) {
+      DictionaryService().evictUnusedLanguages(_langManager.currentLanguage.code);
+    };
 
     _bridge.onStartInputCallback = (data) async {
       await _prefs.reload();
@@ -249,6 +254,7 @@ class KeyboardEngine extends ChangeNotifier {
       _contextBefore = data['textBeforeCursor'] as String? ?? '';
       _composingWord = '';
       _forceShowToolbar = false;
+      _applyAutoCapitalizationIfNeeded();
       _gridRevision++;
       _updateSuggestions();
       notifyListeners();
@@ -263,6 +269,22 @@ class KeyboardEngine extends ChangeNotifier {
       _gridRevision++;
       notifyListeners();
     };
+  }
+
+  void _applyAutoCapitalizationIfNeeded() {
+    if (!_prefs.autoCapitalization ||
+        _isCapsLock ||
+        _isPassword ||
+        _isEmailOrUri ||
+        !_langManager.currentLanguage.supportsAutoCap ||
+        _mode != KeyboardMode.letters) {
+      return;
+    }
+    final shouldCap = _contextBefore.isEmpty ||
+        RegExp(r'(?:^|[.!?]\s+|\n\s*)$').hasMatch(_contextBefore);
+    if (shouldCap && !_isShifted) {
+      _isShifted = true;
+    }
   }
 
   String _resolveActionLabel(int actionId) {
@@ -747,6 +769,7 @@ class KeyboardEngine extends ChangeNotifier {
       _contextBefore = _contextBefore.substring(0, _contextBefore.length - 1) + sentenceEnd;
       _lastSpaceTapTime = null;
       _composingWord = '';
+      _applyAutoCapitalizationIfNeeded();
       _updateSuggestions();
       notifyListeners();
       return;
@@ -756,6 +779,7 @@ class KeyboardEngine extends ChangeNotifier {
     _bridge.commitText(' ');
     _contextBefore += ' ';
     _composingWord = '';
+    _applyAutoCapitalizationIfNeeded();
     _updateSuggestions();
     notifyListeners();
   }

@@ -553,6 +553,14 @@ class BanglaPhoneticEngine {
     'kri': 'কৃ',
     'pri': 'পৃ',
     'mri': 'মৃ',
+    'rth': 'র্থ',
+    'rdh': 'র্ধ',
+    'rbh': 'র্ভ',
+    'rkh': 'র্খ',
+    'rgh': 'র্ঘ',
+    'rch': 'র্চ',
+    'rjh': 'র্ঝ',
+    'rsh': 'র্শ',
   };
 
   static const Map<String, String> _twoLetterMap = {
@@ -621,6 +629,16 @@ class BanglaPhoneticEngine {
     'ry': 'র্য',
     'hy': 'হ্য',
     'jy': 'জ্য',
+    'rk': 'র্ক',
+    'rg': 'র্গ',
+    'rj': 'র্জ',
+    'rt': 'র্ত',
+    'rd': 'র্দ',
+    'rn': 'র্ণ',
+    'rp': 'র্প',
+    'rb': 'র্ব',
+    'rm': 'র্ম',
+    'rs': 'র্স',
   };
 
   static const Map<String, String> _upperSingleMap = {
