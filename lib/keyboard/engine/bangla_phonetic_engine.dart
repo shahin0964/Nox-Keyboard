@@ -274,6 +274,12 @@ class BanglaPhoneticEngine {
     'shopno': 'স্বপ্ন',
     'bristi': 'বৃষ্টি',
     'brishti': 'বৃষ্টি',
+    'kormo': 'কর্ম',
+    'dhormo': 'ধর্ম',
+    'ortho': 'অর্থ',
+    'surjo': 'সূর্য',
+    'borno': 'বর্ণ',
+    'sorbo': 'সর্ব',
   };
 
   // Check direct dictionary match

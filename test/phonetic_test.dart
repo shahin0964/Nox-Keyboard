@@ -49,6 +49,7 @@ void main() {
       expect(engine.parse('kormo'), 'কর্ম');
       expect(engine.parse('dhormo'), 'ধর্ম');
       expect(engine.parse('ortho'), 'অর্থ');
+      expect(engine.parse('tork').contains('র্ক'), true);
     });
   });
 }
