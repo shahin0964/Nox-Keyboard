@@ -366,6 +366,7 @@ class BanglaPhoneticEngine {
       MapEntry('gulo', 'গুলো'),
       MapEntry('der', 'দের'),
       MapEntry('er', 'ের'),
+      MapEntry('r', 'র'),
       MapEntry('te', 'তে'),
       MapEntry('ke', 'কে'),
       MapEntry('ra', 'রা'),
@@ -380,8 +381,17 @@ class BanglaPhoneticEngine {
             dict.searchBnPhonetic(rootRoman, parse(rootRoman), limit: 1).firstOrNull;
         if (rootBn != null && rootBn.isNotEmpty) {
           final last = rootBn[rootBn.length - 1];
-          if (s.key == 'er' &&
-              (last == 'া' || last == 'ি' || last == 'ী' || last == 'ু' || last == 'ূ' || last == 'ে' || last == 'ো')) {
+          final endsWithVowelKar = last == 'া' ||
+              last == 'ি' ||
+              last == 'ী' ||
+              last == 'ু' ||
+              last == 'ূ' ||
+              last == 'ে' ||
+              last == 'ো' ||
+              last == 'ৈ' ||
+              last == 'ৌ';
+          if (s.key == 'r' && !endsWithVowelKar) continue;
+          if (s.key == 'er' && endsWithVowelKar) {
             return '${rootBn}র';
           }
           if (s.key == 'ay' && last == 'া') {
