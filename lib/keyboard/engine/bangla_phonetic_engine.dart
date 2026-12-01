@@ -313,6 +313,16 @@ class BanglaPhoneticEngine {
       }
     }
 
+    // 2b. Smart Bangla inflection/suffix composition (e.g. dhakar -> ঢাকার, desher -> দেশের)
+    if (clean.length >= 4 &&
+        !_dictionary.containsKey(clean) &&
+        !dict.containsExact(transliterated, 'bn_BD')) {
+      final inflected = _tryInflectedBangla(clean, dict);
+      if (inflected != null && !results.contains(inflected)) {
+        results.add(inflected);
+      }
+    }
+
     // 3. Reverse-phonetic O(1) lookup across all 18,000+ Bangla words
     if (clean.length >= 2) {
       final skeletonHits = dict.searchBnPhonetic(clean, transliterated, limit: limit);
@@ -321,16 +331,6 @@ class BanglaPhoneticEngine {
           results.add(sh);
           if (results.length >= limit) return results.take(limit).toList();
         }
-      }
-    }
-
-    // 3b. Smart Bangla inflection/suffix composition (e.g. dhakar -> ঢাকার, desher -> দেশের)
-    if (clean.length >= 4 &&
-        !_dictionary.containsKey(clean) &&
-        !dict.containsExact(transliterated, 'bn_BD')) {
-      final inflected = _tryInflectedBangla(clean, dict);
-      if (inflected != null && !results.contains(inflected)) {
-        results.insert(0, inflected);
       }
     }
 
