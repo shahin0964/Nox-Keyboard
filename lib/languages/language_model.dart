@@ -1,3 +1,5 @@
+import 'language_pack_loader.dart';
+
 class LanguageModel {
   final String code;
   final String name;
@@ -113,6 +115,7 @@ class LanguageModel {
     hindi,
     arabic,
     urdu,
+    ...LanguagePackLoader().registeredModels,
   ];
 
   static LanguageModel findByCode(String code) {

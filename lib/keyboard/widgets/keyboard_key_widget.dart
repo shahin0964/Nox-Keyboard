@@ -213,8 +213,9 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
       final holdCmd = widget.engine.mode == KeyboardMode.letters
           ? widget.engine.getCommandLabelForKey(k.primary)
           : null;
+      final holdDelay = Duration(milliseconds: PreferencesHelper().longPressDelayMs);
       if (holdCmd != null) {
-        _longPressTimer = Timer(const Duration(milliseconds: 360), () {
+        _longPressTimer = Timer(holdDelay, () {
           _hasTriggeredLongPress = true;
           _previewDismissTimer?.cancel();
           _removeOverlays();
@@ -223,7 +224,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
           widget.engine.triggerHoldCommand(k.primary);
         });
       } else if (k.alternateChars.isNotEmpty) {
-        _longPressTimer = Timer(const Duration(milliseconds: 340), () {
+        _longPressTimer = Timer(holdDelay, () {
           _showAlternatesPopup();
         });
       }

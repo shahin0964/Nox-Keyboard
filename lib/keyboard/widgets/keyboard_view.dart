@@ -44,6 +44,10 @@ class _NoxFirebaseViewState extends State<NoxKeyboardView>
   late AnimationController _themeAnimController;
   late AnimationController _rippleAnimController;
   Offset? _lastRippleOrigin;
+  final List<Offset> _glideLocalPoints = [];
+  final List<Offset> _glideNormalizedPoints = [];
+  int? _glidePointerId;
+  bool _isGlideActive = false;
 
   double get _keyAreaHeight {
     final base = 220.0 + (_prefs.keyboardHeight - 275.0);
@@ -215,6 +219,60 @@ class _NoxFirebaseViewState extends State<NoxKeyboardView>
     );
   }
 
+  void _onGridPointerDown(PointerDownEvent event) {
+    if (!_prefs.glideTypingEnabled || _engine.mode != KeyboardMode.letters) return;
+    if (_glidePointerId != null) return;
+    final box = _gridBoxKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || box.size.width <= 0 || box.size.height <= 0) return;
+    final local = box.globalToLocal(event.position);
+    final ny = local.dy / box.size.height;
+    // Ignore bottom row (spacebar/enter) so spacebar glide & backspace swipe remain unaffected
+    if (ny > 0.76) return;
+    _glidePointerId = event.pointer;
+    _isGlideActive = false;
+    _glideLocalPoints
+      ..clear()
+      ..add(local);
+    _glideNormalizedPoints
+      ..clear()
+      ..add(Offset((local.dx / box.size.width).clamp(0.0, 1.0), ny.clamp(0.0, 1.0)));
+  }
+
+  void _onGridPointerMove(PointerMoveEvent event) {
+    if (_glidePointerId != event.pointer) return;
+    final box = _gridBoxKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || box.size.width <= 0 || box.size.height <= 0) return;
+    final local = box.globalToLocal(event.position);
+    if (_glideLocalPoints.isNotEmpty && (local - _glideLocalPoints.last).distance < 6.0) return;
+    _glideLocalPoints.add(local);
+    _glideNormalizedPoints.add(Offset(
+      (local.dx / box.size.width).clamp(0.0, 1.0),
+      (local.dy / box.size.height).clamp(0.0, 1.0),
+    ));
+    if (!_isGlideActive && (_glideLocalPoints.last - _glideLocalPoints.first).distance > 48.0) {
+      _isGlideActive = true;
+    }
+    if (_isGlideActive && mounted) {
+      setState(() {});
+    }
+  }
+
+  void _onGridPointerEnd(int pointer) {
+    if (_glidePointerId != pointer) return;
+    final wasActive = _isGlideActive;
+    final normCopy = List<Offset>.from(_glideNormalizedPoints);
+    _glidePointerId = null;
+    _isGlideActive = false;
+    _glideLocalPoints.clear();
+    _glideNormalizedPoints.clear();
+    if (wasActive && normCopy.length >= 3) {
+      _engine.handleGlideSwipe(normCopy);
+    }
+    if (wasActive && mounted) {
+      setState(() {});
+    }
+  }
+
   Widget _buildOptimizedKeyArea(NoxKeyboardTheme theme) {
     final isSpider = theme.keyShape == 'spider_web';
     final isRipple = theme.animationType == 'spider_ripple';
@@ -231,34 +289,45 @@ class _NoxFirebaseViewState extends State<NoxKeyboardView>
       keyGridWidget = _buildKeyGrid(theme, 0.0);
     }
 
-    if (!isSpider) {
-      return RepaintBoundary(child: keyGridWidget);
-    }
-
-    // Spider Web RGB or Black Spider Ripple renders web veins in a single-pass CustomPainter layer clipped inside keyboard bounds
-    return RepaintBoundary(
-      key: _gridBoxKey,
-      child: ClipRect(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            keyGridWidget,
-            IgnorePointer(
-              child: AnimatedBuilder(
-                animation: isRipple ? _rippleAnimController : _themeAnimController,
-                builder: (context, _) {
-                  return CustomPaint(
-                    painter: SpiderWebPainter(
-                      isRippleMode: isRipple,
-                      animValue: isRipple ? 0.0 : _themeAnimController.value,
-                      rippleOrigin: _lastRippleOrigin,
-                      rippleProgress: isRipple ? _rippleAnimController.value : 0.0,
+    return Listener(
+      onPointerDown: _onGridPointerDown,
+      onPointerMove: _onGridPointerMove,
+      onPointerUp: (e) => _onGridPointerEnd(e.pointer),
+      onPointerCancel: (e) => _onGridPointerEnd(e.pointer),
+      child: RepaintBoundary(
+        key: _gridBoxKey,
+        child: ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              keyGridWidget,
+              if (isSpider)
+                IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: isRipple ? _rippleAnimController : _themeAnimController,
+                    builder: (context, _) {
+                      return CustomPaint(
+                        painter: SpiderWebPainter(
+                          isRippleMode: isRipple,
+                          animValue: isRipple ? 0.0 : _themeAnimController.value,
+                          rippleOrigin: _lastRippleOrigin,
+                          rippleProgress: isRipple ? _rippleAnimController.value : 0.0,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              if (_isGlideActive && _glideLocalPoints.length >= 2)
+                IgnorePointer(
+                  child: CustomPaint(
+                    painter: _GlideTrailPainter(
+                      points: _glideLocalPoints,
+                      color: theme.accentColor,
                     ),
-                  );
-                },
-              ),
-            ),
-          ],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -378,4 +447,30 @@ class _NoxFirebaseViewState extends State<NoxKeyboardView>
       ),
     );
   }
+}
+
+class _GlideTrailPainter extends CustomPainter {
+  final List<Offset> points;
+  final Color color;
+
+  const _GlideTrailPainter({required this.points, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final path = Path()..moveTo(points.first.dx, points.first.dy);
+    for (int i = 1; i < points.length; i++) {
+      path.lineTo(points[i].dx, points[i].dy);
+    }
+    final paint = Paint()
+      ..color = color.withOpacity(0.75)
+      ..strokeWidth = 4.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlideTrailPainter oldDelegate) => true;
 }

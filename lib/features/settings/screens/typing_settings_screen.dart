@@ -27,6 +27,10 @@ class _TypingSettingsScreenState extends State<TypingSettingsScreen> {
   late int _vibrationIntensity;
   late double _keyboardHeight;
   late bool _showNumberRow;
+  late bool _autoSpacePunctuation;
+  late bool _glideTypingEnabled;
+  late int _longPressDelayMs;
+  late double _glideSensitivity;
 
   @override
   void initState() {
@@ -48,6 +52,10 @@ class _TypingSettingsScreenState extends State<TypingSettingsScreen> {
     _vibrationIntensity = _prefs.vibrationIntensity;
     _keyboardHeight = _prefs.keyboardHeight.clamp(220.0, 340.0);
     _showNumberRow = _prefs.showNumberRow;
+    _autoSpacePunctuation = _prefs.autoSpacePunctuation;
+    _glideTypingEnabled = _prefs.glideTypingEnabled;
+    _longPressDelayMs = _prefs.longPressDelayMs;
+    _glideSensitivity = _prefs.glideSensitivity;
   }
 
   @override
@@ -119,6 +127,30 @@ class _TypingSettingsScreenState extends State<TypingSettingsScreen> {
                   onChanged: (val) async {
                     await _prefs.setShowSuggestionsBar(val);
                     setState(() => _showSuggestionsBar = val);
+                  },
+                ),
+                _glassDivider(),
+                ModernSwitchTile(
+                  icon: CupertinoIcons.space,
+                  iconColor: const Color(0xFF00E5FF),
+                  title: 'Auto-Space after Punctuation',
+                  subtitle: 'Insert space automatically after , . । ? !',
+                  value: _autoSpacePunctuation,
+                  onChanged: (val) async {
+                    await _prefs.setAutoSpacePunctuation(val);
+                    setState(() => _autoSpacePunctuation = val);
+                  },
+                ),
+                _glassDivider(),
+                ModernSwitchTile(
+                  icon: CupertinoIcons.hand_draw_fill,
+                  iconColor: const Color(0xFFA855F7),
+                  title: 'Glide / Swipe Typing',
+                  subtitle: 'Slide finger across letters to type words',
+                  value: _glideTypingEnabled,
+                  onChanged: (val) async {
+                    await _prefs.setGlideTypingEnabled(val);
+                    setState(() => _glideTypingEnabled = val);
                   },
                 ),
               ],
@@ -261,6 +293,57 @@ class _TypingSettingsScreenState extends State<TypingSettingsScreen> {
                     await _prefs.setShowNumberRow(val);
                     setState(() => _showNumberRow = val);
                   },
+                ),
+                _glassDivider(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Long-Press Delay',
+                            style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.8)),
+                          ),
+                          _valuePill('$_longPressDelayMs ms', const Color(0xFF38BDF8)),
+                        ],
+                      ),
+                      Slider(
+                        value: _longPressDelayMs.toDouble(),
+                        min: 200,
+                        max: 600,
+                        divisions: 8,
+                        activeColor: const Color(0xFF38BDF8),
+                        onChanged: (val) async {
+                          final ms = val.toInt();
+                          await _prefs.setLongPressDelayMs(ms);
+                          setState(() => _longPressDelayMs = ms);
+                        },
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Spacebar Glide Sensitivity',
+                            style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.8)),
+                          ),
+                          _valuePill('${_glideSensitivity.toStringAsFixed(0)} dp', const Color(0xFFA855F7)),
+                        ],
+                      ),
+                      Slider(
+                        value: _glideSensitivity,
+                        min: 8,
+                        max: 30,
+                        divisions: 11,
+                        activeColor: const Color(0xFFA855F7),
+                        onChanged: (val) async {
+                          await _prefs.setGlideSensitivity(val);
+                          setState(() => _glideSensitivity = val);
+                        },
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

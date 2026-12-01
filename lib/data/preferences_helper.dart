@@ -114,11 +114,34 @@ class PreferencesHelper {
   bool get onboardingCompleted => _prefs?.getBool(AppConstants.keyOnboardingCompleted) ?? false;
   Future<bool> setOnboardingCompleted(bool val) async => await _prefs?.setBool(AppConstants.keyOnboardingCompleted, val) ?? false;
 
-  // Clipboard
+  // Clipboard (unpinned text items auto-expire after 60 minutes for privacy)
   List<String> get pinnedClipboard => _prefs?.getStringList(AppConstants.keyPinnedClipboard) ?? [];
   Future<bool> setPinnedClipboard(List<String> items) async => await _prefs?.setStringList(AppConstants.keyPinnedClipboard, items) ?? false;
 
-  List<String> get recentClipboard => _prefs?.getStringList(AppConstants.keyRecentClipboard) ?? [];
+  Map<String, int> _getClipboardTimestamps() {
+    final raw = _prefs?.getString(AppConstants.keyClipboardTimestamps);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return decoded.map((k, v) => MapEntry(k, (v as num).toInt()));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  List<String> get recentClipboard {
+    final rawList = _prefs?.getStringList(AppConstants.keyRecentClipboard) ?? [];
+    if (rawList.isEmpty) return rawList;
+    final timestamps = _getClipboardTimestamps();
+    if (timestamps.isEmpty) return rawList;
+    final pinned = pinnedClipboard.toSet();
+    final cutoff = DateTime.now().millisecondsSinceEpoch - const Duration(minutes: 60).inMilliseconds;
+    return rawList.where((item) {
+      if (pinned.contains(item)) return true;
+      final ts = timestamps[item];
+      return ts == null || ts >= cutoff;
+    }).toList();
+  }
   Future<bool> setRecentClipboard(List<String> items) async => await _prefs?.setStringList(AppConstants.keyRecentClipboard, items) ?? false;
 
   Future<void> addClipboardItem(String text) async {
@@ -130,6 +153,10 @@ class PreferencesHelper {
       recents.removeRange(30, recents.length);
     }
     await setRecentClipboard(recents);
+    final timestamps = _getClipboardTimestamps();
+    timestamps[text] = DateTime.now().millisecondsSinceEpoch;
+    timestamps.removeWhere((k, _) => !recents.contains(k));
+    await _prefs?.setString(AppConstants.keyClipboardTimestamps, jsonEncode(timestamps));
   }
 
   Future<void> togglePinClipboardItem(String text) async {
@@ -425,6 +452,22 @@ class PreferencesHelper {
   bool get holdShortcutsEnabled => _prefs?.getBool(AppConstants.keyHoldShortcutsEnabled) ?? true;
   Future<bool> setHoldShortcutsEnabled(bool val) async =>
       await _prefs?.setBool(AppConstants.keyHoldShortcutsEnabled, val) ?? false;
+
+  bool get autoSpacePunctuation => _prefs?.getBool(AppConstants.keyAutoSpacePunctuation) ?? true;
+  Future<bool> setAutoSpacePunctuation(bool val) async =>
+      await _prefs?.setBool(AppConstants.keyAutoSpacePunctuation, val) ?? false;
+
+  bool get glideTypingEnabled => _prefs?.getBool(AppConstants.keyGlideTypingEnabled) ?? true;
+  Future<bool> setGlideTypingEnabled(bool val) async =>
+      await _prefs?.setBool(AppConstants.keyGlideTypingEnabled, val) ?? false;
+
+  int get longPressDelayMs => (_prefs?.getInt(AppConstants.keyLongPressDelayMs) ?? 360).clamp(200, 600);
+  Future<bool> setLongPressDelayMs(int ms) async =>
+      await _prefs?.setInt(AppConstants.keyLongPressDelayMs, ms.clamp(200, 600)) ?? false;
+
+  double get glideSensitivity => (_prefs?.getDouble(AppConstants.keyGlideSensitivity) ?? 16.0).clamp(8.0, 30.0);
+  Future<bool> setGlideSensitivity(double val) async =>
+      await _prefs?.setDouble(AppConstants.keyGlideSensitivity, val.clamp(8.0, 30.0)) ?? false;
 
   Map<String, String> get keyCommandsMap {
     if (_keyCommandsCache != null) return _keyCommandsCache!;

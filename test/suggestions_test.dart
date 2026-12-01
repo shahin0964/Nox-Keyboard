@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nox_keyboard/keyboard/engine/glide_typing_engine.dart';
+import 'package:nox_keyboard/keyboard/layouts/english_layout.dart';
+import 'package:nox_keyboard/languages/language_pack_loader.dart';
 import 'package:nox_keyboard/keyboard/suggestions/dictionary_service.dart';
 import 'package:nox_keyboard/keyboard/suggestions/ngram_predictor.dart';
 import 'package:nox_keyboard/keyboard/suggestions/autocorrect_service.dart';
@@ -82,6 +85,27 @@ void main() {
       expect(AutocorrectService().findCorrection('i', 'en_US'), 'I');
       DictionaryService().evictUnusedLanguages('en_US');
       expect(DictionaryService().containsExact('hello', 'en_US'), true);
+    });
+
+    test('LanguagePackLoader & GlideTypingEngine basic decoding', () {
+      final loader = LanguagePackLoader();
+      expect(loader.hasPack('es'), true);
+      expect(loader.hasPack('fr'), true);
+      final esPage = loader.getPage('es', isShifted: false, isCapsLock: false);
+      expect(esPage != null && esPage.rows.length == 4, true);
+
+      // Swipe path across 't' (0.45, 0.125) -> 'h' (0.61, 0.375) -> 'e' (0.25, 0.125)
+      final page = EnglishLayout.getPage(isShifted: false, isCapsLock: false);
+      final glideMatches = GlideTypingEngine().decodePath(
+        normalizedPoints: const [
+          Offset(0.45, 0.125),
+          Offset(0.61, 0.375),
+          Offset(0.25, 0.125),
+        ],
+        page: page,
+        languageCode: 'en_US',
+      );
+      expect(glideMatches.contains('the'), true);
     });
   });
 }

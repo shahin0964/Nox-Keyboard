@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_constants.dart';
 import '../../data/preferences_helper.dart';
 import '../../languages/language_manager.dart';
+import '../../languages/language_pack_loader.dart';
 import '../../themes/theme_manager.dart';
 import '../../services/ime_platform_bridge.dart';
 import '../layouts/keyboard_layout.dart';
@@ -17,6 +18,7 @@ import '../suggestions/suggestion_engine.dart';
 import '../suggestions/autocorrect_service.dart';
 import 'haptic_sound_service.dart';
 import 'bangla_phonetic_engine.dart';
+import 'glide_typing_engine.dart';
 
 enum KeyboardMode { letters, symbols, moreSymbols }
 enum KeyboardPanel { none, emoji, clipboard, textEditing, themes, voice, toolsGrid }
@@ -340,8 +342,14 @@ class KeyboardEngine extends ChangeNotifier {
             return UrduLayout.getPage(isShifted: _isShifted, isCapsLock: _isCapsLock);
           case 'en_US':
           case 'en_UK':
-          default:
             return EnglishLayout.getPage(isShifted: _isShifted, isCapsLock: _isCapsLock);
+          default:
+            return LanguagePackLoader().getPage(
+                  lang.code,
+                  isShifted: _isShifted,
+                  isCapsLock: _isCapsLock,
+                ) ??
+                EnglishLayout.getPage(isShifted: _isShifted, isCapsLock: _isCapsLock);
         }
     }
   }
@@ -624,6 +632,35 @@ class KeyboardEngine extends ChangeNotifier {
       }
     } else {
       // Commit text first for instant zero-lag appearance in active field
+      final isAutoSpacePunc = _prefs.autoSpacePunctuation &&
+          _mode == KeyboardMode.letters &&
+          !_isEmailOrUri &&
+          (char == ',' || char == '.' || char == '।' || char == '?' || char == '!') &&
+          !(_contextBefore.isNotEmpty && RegExp(r'\d$').hasMatch(_contextBefore) && char == '.');
+
+      if (isAutoSpacePunc) {
+        if (_composingWord.isNotEmpty) {
+          _learnCommittedWord(_composingWord);
+          _composingWord = '';
+        }
+        if (_contextBefore.endsWith(' ') && !_contextBefore.endsWith('  ')) {
+          _bridge.deleteBackward();
+          _contextBefore = _contextBefore.substring(0, _contextBefore.length - 1);
+        }
+        _bridge.commitText('$char ');
+        _contextBefore += '$char ';
+        if (char == '.' || char == '?' || char == '!') {
+          _applyAutoCapitalizationIfNeeded();
+        }
+        _updateSuggestions();
+        if (_isShifted && !_isCapsLock && !(char == '.' || char == '?' || char == '!')) {
+          _isShifted = false;
+          _gridRevision++;
+        }
+        notifyListeners();
+        return;
+      }
+
       _bridge.commitText(char);
       _contextBefore += char;
       final isLetter = _wordCharRegex.hasMatch(char);
@@ -844,12 +881,13 @@ class KeyboardEngine extends ChangeNotifier {
   // Cursor drag via spacebar
   double _dragAccumulator = 0;
   void onSpaceDragUpdate(DragUpdateDetails details) {
+    final threshold = _prefs.glideSensitivity;
     _dragAccumulator += details.delta.dx;
-    if (_dragAccumulator > 16) {
+    if (_dragAccumulator > threshold) {
       _bridge.moveCursor(1);
       _dragAccumulator = 0;
       _hapticSound.performHaptic();
-    } else if (_dragAccumulator < -16) {
+    } else if (_dragAccumulator < -threshold) {
       _bridge.moveCursor(-1);
       _dragAccumulator = 0;
       _hapticSound.performHaptic();
@@ -858,5 +896,32 @@ class KeyboardEngine extends ChangeNotifier {
 
   void onSpaceDragEnd(DragEndDetails details) {
     _dragAccumulator = 0;
+  }
+
+  void handleGlideSwipe(List<Offset> normalizedPoints) {
+    if (!_prefs.glideTypingEnabled || _mode != KeyboardMode.letters) return;
+    final matches = GlideTypingEngine().decodePath(
+      normalizedPoints: normalizedPoints,
+      page: activePage,
+      languageCode: _langManager.currentLanguage.code,
+      limit: 3,
+    );
+    if (matches.isEmpty) return;
+
+    final topWord = matches.first;
+    final commitWord = (_isShifted || _isCapsLock) && topWord.isNotEmpty
+        ? topWord[0].toUpperCase() + topWord.substring(1)
+        : topWord;
+    _bridge.commitText('$commitWord ');
+    _learnCommittedWord(commitWord);
+    _contextBefore += '$commitWord ';
+    _composingWord = '';
+    if (_isShifted && !_isCapsLock) {
+      _isShifted = false;
+      _gridRevision++;
+    }
+    _applyAutoCapitalizationIfNeeded();
+    _candidates = matches.map((m) => SuggestionCandidate(text: m, isAutocorrect: m == topWord)).toList();
+    notifyListeners();
   }
 }

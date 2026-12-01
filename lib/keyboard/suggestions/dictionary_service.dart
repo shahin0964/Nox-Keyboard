@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:isolate';
 import 'package:flutter/services.dart' show rootBundle;
 import '../../data/preferences_helper.dart';
 import '../../languages/dictionaries/en_us_dictionary.dart';
@@ -100,34 +101,104 @@ class DictionaryService {
   Future<void> _loadGroup(String group) async {
     try {
       final raw = await rootBundle.loadString(_assetForGroup(group));
-      final lines = raw.split('\n');
-      final List<String> merged = [];
-      final HashSet<String> seen = HashSet<String>();
-
-      void addWord(String rawWord) {
-        final w = rawWord.trim();
-        if (w.isEmpty) return;
-        final low = w.toLowerCase();
-        if (seen.add(low)) {
-          merged.add(w);
-        }
+      final fallback = _fallbackWordsForGroup(group);
+      final built = await Isolate.run(() => _buildGroupInIsolate(group, raw, fallback));
+      _assetWords[group] = built.words;
+      _wordSets[group] = built.wordSet;
+      _wordRanks[group] = built.wordRanks;
+      _prefixBuckets[group] = built.prefixBuckets;
+      _lengthBuckets[group] = built.lengthBuckets;
+      _deleteIndex[group] = built.deleteIndex;
+      if (group == 'bn') {
+        _bnPhoneticIndex
+          ..clear()
+          ..addAll(built.bnPhoneticIndex);
       }
-
-      for (final w in _fallbackWordsForGroup(group)) {
-        addWord(w);
-      }
-      for (final line in lines) {
-        addWord(line);
-      }
-
-      _assetWords[group] = merged;
-      _buildIndices(group, merged);
     } catch (_) {
       // Safe fallback when running in headless Dart tests without asset bundle
       final fallback = _fallbackWordsForGroup(group);
       _assetWords[group] = fallback;
       _buildIndices(group, fallback);
     }
+  }
+
+  static _BuiltGroupIndex _buildGroupInIsolate(
+    String group,
+    String raw,
+    List<String> fallbackWords,
+  ) {
+    final lines = raw.split('\n');
+    final List<String> merged = [];
+    final HashSet<String> seen = HashSet<String>();
+
+    void addWord(String rawWord) {
+      final w = rawWord.trim();
+      if (w.isEmpty) return;
+      final low = w.toLowerCase();
+      if (seen.add(low)) {
+        merged.add(w);
+      }
+    }
+
+    for (final w in fallbackWords) {
+      addWord(w);
+    }
+    for (final line in lines) {
+      addWord(line);
+    }
+
+    final HashSet<String> set = HashSet<String>();
+    final Map<String, int> ranks = {};
+    final Map<String, List<String>> prefix = {};
+    final Map<int, List<String>> lengths = {};
+    final Map<String, String> deletes = {};
+    final Map<String, List<String>> bnPhonetic = {};
+
+    final int symSpellLimit = merged.length < 9000 ? merged.length : 9000;
+
+    for (int i = 0; i < merged.length; i++) {
+      final w = merged[i];
+      if (w.isEmpty) continue;
+      final low = w.toLowerCase();
+      set.add(low);
+      ranks.putIfAbsent(low, () => i);
+
+      final firstChar = low[0];
+      prefix.putIfAbsent(firstChar, () => []).add(w);
+
+      final len = low.length;
+      final lenList = lengths.putIfAbsent(len, () => []);
+      if (lenList.length < 600) {
+        lenList.add(w);
+      }
+
+      if (i < symSpellLimit && len >= 3 && len <= 16) {
+        for (int pos = 0; pos < len; pos++) {
+          final del = '${low.substring(0, pos)}${low.substring(pos + 1)}';
+          deletes.putIfAbsent(del, () => w);
+        }
+      }
+
+      if (group == 'bn') {
+        final skel = banglaToPhoneticSkeleton(w);
+        if (skel.isNotEmpty) {
+          final bucket = bnPhonetic.putIfAbsent(skel, () => []);
+          if (bucket.length < 30) {
+            bucket.add(w);
+          }
+        }
+      }
+    }
+
+    return _BuiltGroupIndex(
+      words: merged,
+      wordSet: set,
+      wordRanks: ranks,
+      prefixBuckets: prefix,
+      lengthBuckets: lengths,
+      deleteIndex: deletes,
+      bnPhoneticIndex: bnPhonetic,
+    );
   }
 
   void _ensureSyncIndices(String group) {
@@ -583,4 +654,24 @@ class DictionaryService {
     }
     return sb.toString();
   }
+}
+
+class _BuiltGroupIndex {
+  final List<String> words;
+  final HashSet<String> wordSet;
+  final Map<String, int> wordRanks;
+  final Map<String, List<String>> prefixBuckets;
+  final Map<int, List<String>> lengthBuckets;
+  final Map<String, String> deleteIndex;
+  final Map<String, List<String>> bnPhoneticIndex;
+
+  const _BuiltGroupIndex({
+    required this.words,
+    required this.wordSet,
+    required this.wordRanks,
+    required this.prefixBuckets,
+    required this.lengthBuckets,
+    required this.deleteIndex,
+    required this.bnPhoneticIndex,
+  });
 }
