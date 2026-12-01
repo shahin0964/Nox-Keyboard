@@ -161,7 +161,11 @@ class SuggestionEngine {
         }
       }
       if (tokens.isNotEmpty) {
-        final emoji = _contextualEmoji(tokens.last, null);
+        final twoWords = tokens.length >= 2
+            ? '${tokens[tokens.length - 2]} ${tokens.last}'
+            : null;
+        final emoji = (twoWords != null ? _contextualEmoji(twoWords, null) : null) ??
+            _contextualEmoji(tokens.last, null);
         if (emoji != null && !candidates.any((c) => c.text == emoji)) {
           if (candidates.length >= 3) {
             candidates[2] = SuggestionCandidate(text: emoji);
@@ -188,6 +192,7 @@ class SuggestionEngine {
     'sorry': '🙏',
     'thanks': '🙏',
     'thank': '🙏',
+    'thank you': '🙏',
     'please': '🙏',
     'ok': '👍',
     'okay': '👍',
