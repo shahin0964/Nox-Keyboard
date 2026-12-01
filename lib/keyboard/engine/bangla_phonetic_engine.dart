@@ -1,3 +1,5 @@
+import '../suggestions/dictionary_service.dart';
+
 class BanglaPhoneticEngine {
   static final BanglaPhoneticEngine _instance = BanglaPhoneticEngine._internal();
   factory BanglaPhoneticEngine() => _instance;
@@ -208,6 +210,82 @@ class BanglaPhoneticEngine {
     'bhalo_theko': 'ভালো থেকো',
     'shubhokal': 'শুভ সকাল',
     'shubhoraat': 'শুভ রাত্রি',
+    // Common Banglish / SMS shorthand & everyday words
+    'kmn': 'কেমন',
+    'vlo': 'ভালো',
+    'bhaloi': 'ভালোই',
+    'tmi': 'তুমি',
+    'tmr': 'তোমার',
+    'amr': 'আমার',
+    'apn': 'আপনি',
+    'kn': 'কেন',
+    'kno': 'কেন',
+    'accha': 'আচ্ছা',
+    'acha': 'আচ্ছা',
+    'thik': 'ঠিক',
+    'ase': 'আছে',
+    'lagbe': 'লাগবে',
+    'parbo': 'পারবো',
+    'khabo': 'খাবো',
+    'khabar': 'খাবার',
+    'ghum': 'ঘুম',
+    'ajke': 'আজকে',
+    'aaj': 'আজ',
+    'kal': 'কাল',
+    'kalke': 'কালকে',
+    'bikel': 'বিকেল',
+    'sakal': 'সকাল',
+    'raat': 'রাত',
+    'vai': 'ভাই',
+    'vaiya': 'ভাইয়া',
+    'apu': 'আপু',
+    'kotha': 'কথা',
+    'shomoshya': 'সমস্যা',
+    'shomossha': 'সমস্যা',
+    'shomadhan': 'সমাধান',
+    'proyojon': 'প্রয়োজন',
+    'dorkar': 'দরকার',
+    'korte': 'করতে',
+    'korso': 'করছো',
+    'korcho': 'করছো',
+    'korsen': 'করছেন',
+    'korchen': 'করছেন',
+    'asbo': 'আসবো',
+    'ashchi': 'আসছি',
+    'shuno': 'শুনো',
+    'shunun': 'শুনুন',
+    'boli': 'বলি',
+    'sundor': 'সুন্দর',
+    'chinta': 'চিন্তা',
+    'obostha': 'অবস্থা',
+    'ektu': 'একটু',
+    'ekdom': 'একদম',
+    'onno': 'অন্য',
+    'aar': 'আর',
+    'toh': 'তো',
+    'naki': 'নাকি',
+    'kobe': 'কবে',
+    'koto': 'কত',
+    'eid': 'ঈদ',
+    'mubarak': 'মোবারক',
+    'ramadan': 'রমজান',
+    'namaz': 'নামাজ',
+    'dua': 'দোয়া',
+    'doya': 'দোয়া',
+    'maaf': 'মাফ',
+    'bishwas': 'বিশ্বাস',
+    'shotti': 'সত্যি',
+    'mittha': 'মিথ্যা',
+    'prem': 'প্রেম',
+    'swapno': 'স্বপ্ন',
+    'shopno': 'স্বপ্ন',
+    'bristi': 'বৃষ্টি',
+    'brishti': 'বৃষ্টি',
+    'akash': 'আকাশ',
+    'nodi': 'নদী',
+    'cha': 'চা',
+    'pani': 'পানি',
+    'bhat': 'ভাত',
   };
 
   // Check direct dictionary match
@@ -215,18 +293,39 @@ class BanglaPhoneticEngine {
     return _dictionary[roman.toLowerCase()];
   }
 
-  // Get matching prefix candidates for auto-suggest
+  // Get smart phonetic candidates backed by 18,000+ Bangla dictionary words
   List<String> getPhoneticSuggestions(String roman, {int limit = 5}) {
     if (roman.isEmpty) return [];
     final clean = roman.toLowerCase();
     final List<String> results = [];
+    final dict = DictionaryService();
 
-    // Exact match first
+    // 1. Exact high-frequency Banglish match
     if (_dictionary.containsKey(clean)) {
       results.add(_dictionary[clean]!);
     }
 
-    // Prefix matches in dictionary
+    // 2. Algorithmic transliteration + smart phonetic variants checked against bn_bd.txt
+    final transliterated = parse(roman);
+    final variants = _generatePhoneticVariants(transliterated);
+    final List<MapEntry<String, int>> rankedDictHits = [];
+
+    for (final v in variants) {
+      if (v.isEmpty) continue;
+      if (dict.containsExact(v, 'bn_BD')) {
+        rankedDictHits.add(MapEntry(v, dict.getWordRank(v, 'bn_BD')));
+      }
+    }
+    rankedDictHits.sort((a, b) => a.value.compareTo(b.value));
+
+    for (final hit in rankedDictHits) {
+      if (!results.contains(hit.key)) {
+        results.add(hit.key);
+        if (results.length >= limit) return results.take(limit).toList();
+      }
+    }
+
+    // 3. Prefix matches in Banglish dictionary
     for (final entry in _dictionary.entries) {
       if (entry.key.startsWith(clean) && !results.contains(entry.value)) {
         results.add(entry.value);
@@ -234,13 +333,65 @@ class BanglaPhoneticEngine {
       }
     }
 
-    // Algorithmic transliteration fallback if needed
-    final transliterated = parse(roman);
-    if (!results.contains(transliterated)) {
+    // 4. Prefix completions in full 18k Bangla dictionary
+    if (results.length < limit && transliterated.isNotEmpty) {
+      final bnPrefixes = dict.searchPrefix(transliterated, 'bn_BD', limit: limit);
+      for (final bp in bnPrefixes) {
+        if (!results.contains(bp)) {
+          results.add(bp);
+          if (results.length >= limit) break;
+        }
+      }
+    }
+
+    // 5. Algorithmic transliteration fallback
+    if (transliterated.isNotEmpty && !results.contains(transliterated)) {
       results.insert(results.isEmpty ? 0 : 1, transliterated);
     }
 
     return results.take(limit).toList();
+  }
+
+  List<String> _generatePhoneticVariants(String base) {
+    if (base.isEmpty) return const [];
+    final Set<String> out = {base};
+
+    // Strip inherent 'ো' kar (e.g. কোতো -> কত, বোরো -> বর)
+    if (base.contains('ো')) {
+      out.add(base.replaceAll('ো', ''));
+      final lastIdx = base.lastIndexOf('ো');
+      if (lastIdx != -1) {
+        out.add(base.substring(0, lastIdx) + base.substring(lastIdx + 1));
+      }
+    }
+
+    // Common Bangla phonetic ambiguities (ত/ট, দ/ড, স/শ/ষ, ন/ণ, র/ড়, জ/য, ই/য়)
+    final snapshot = out.toList();
+    const swaps = <String, List<String>>{
+      'ত': ['ট'],
+      'ট': ['ত'],
+      'দ': ['ড'],
+      'ড': ['দ'],
+      'স': ['শ', 'ষ'],
+      'শ': ['স', 'ষ'],
+      'ন': ['ণ'],
+      'র': ['ড়'],
+      'ড়': ['র'],
+      'জ': ['য'],
+      'ই': ['য়'],
+    };
+
+    for (final w in snapshot) {
+      for (int i = 0; i < w.length; i++) {
+        final ch = w[i];
+        final alts = swaps[ch];
+        if (alts == null) continue;
+        for (final alt in alts) {
+          out.add('${w.substring(0, i)}$alt${w.substring(i + 1)}');
+        }
+      }
+    }
+    return out.toList();
   }
 
   // Full rule-based phonetic parser
@@ -291,7 +442,9 @@ class BanglaPhoneticEngine {
       final lower = char.toLowerCase();
       final isUpper = char != lower;
 
-      if (isUpper && _upperSingleMap.containsKey(char)) {
+      if (lower == 'y' && i > 0 && _isVowel(input[i - 1].toLowerCase())) {
+        buffer.write('য়');
+      } else if (isUpper && _upperSingleMap.containsKey(char)) {
         buffer.write(_upperSingleMap[char]);
       } else if (_singleMap.containsKey(lower)) {
         buffer.write(_singleMap[lower]);
@@ -309,7 +462,16 @@ class BanglaPhoneticEngine {
     'kkhy': 'ক্ষ্য',
   };
 
+  static bool _isVowel(String c) {
+    return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u';
+  }
+
   static const Map<String, String> _threeLetterMap = {
+    'chh': 'ছ',
+    'ngg': 'ঙ্গ',
+    'shw': 'শ্ব',
+    'shy': 'শ্য',
+    'khy': 'খ্য',
     'kkh': 'ক্ষ',
     'kkt': 'ক্ত',
     'gdh': 'গ্ধ',
@@ -383,6 +545,28 @@ class BanglaPhoneticEngine {
     'ty': 'ত্য',
     'dy': 'দ্য',
     'ly': 'ল্য',
+    'nt': 'ন্ত',
+    'nd': 'ন্দ',
+    'mp': 'ম্প',
+    'mb': 'ম্ব',
+    'nk': 'ঙ্ক',
+    'st': 'স্ত',
+    'sk': 'স্ক',
+    'sp': 'স্প',
+    'kt': 'ক্ত',
+    'pt': 'প্ত',
+    'bd': 'ব্দ',
+    'sn': 'স্ন',
+    'sm': 'স্ম',
+    'sw': 'স্ব',
+    'tw': 'ত্ব',
+    'dw': 'দ্ব',
+    'hw': 'হ্ব',
+    'gy': 'গ্য',
+    'ny': 'ন্য',
+    'ry': 'র্য',
+    'hy': 'হ্য',
+    'jy': 'জ্য',
   };
 
   static const Map<String, String> _upperSingleMap = {

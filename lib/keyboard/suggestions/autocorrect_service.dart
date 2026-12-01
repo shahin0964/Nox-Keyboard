@@ -34,6 +34,16 @@ class AutocorrectService {
     'occured': 'occurred',
     'thier': 'their',
     'untill': 'until',
+    'wich': 'which',
+    'becoz': 'because',
+    'coz': 'because',
+    'pls': 'please',
+    'plz': 'please',
+    'msg': 'message',
+    'tmrw': 'tomorrow',
+    'prolly': 'probably',
+    'gonna': 'going to',
+    'wanna': 'want to',
     'ভালবাসা': 'ভালোবাসা',
     'ভাল': 'ভালো',
     'বাংলাদেস': 'বাংলাদেশ',
@@ -41,6 +51,11 @@ class AutocorrectService {
     'সন্দুর': 'সুন্দর',
     'ধন্যবাধ': 'ধন্যবাদ',
     'কেমোন': 'কেমন',
+    'ব্যাবহার': 'ব্যবহার',
+    'পরিক্ষা': 'পরীক্ষা',
+    'স্বাগত': 'স্বাগতম',
+    'সমসসা': 'সমস্যা',
+    'প্রয়জন': 'প্রয়োজন',
   };
 
   Map<String, String>? _lastAutocorrection;
@@ -79,21 +94,28 @@ class AutocorrectService {
       return _matchCase(input, fastMatch);
     }
 
-    // 4. Bounded edit-distance-2 check on same/adjacent length frequency buckets
+    // 4. Spatial-proximity & frequency-weighted edit-distance check on length buckets
     final candidates = dict.getLengthBucketCandidates(lower.length, languageCode);
     String? bestMatch;
+    double bestScore = 999.0;
     int minDistance = 999;
     int scanned = 0;
 
     for (final word in candidates) {
-      if (++scanned > 260) break;
+      if (++scanned > 300) break;
       final wLow = word.toLowerCase();
       if (wLow.isEmpty || wLow[0] != lower[0]) continue;
       final dist = _levenshtein(lower, wLow);
-      if (dist <= 2 && dist < minDistance) {
-        minDistance = dist;
-        bestMatch = word;
-        if (dist == 1) break;
+      if (dist <= 2) {
+        final spatial = _spatialLevenshtein(lower, wLow);
+        final rankPenalty = dict.getWordRank(wLow, languageCode) / 50000.0;
+        final score = spatial + rankPenalty;
+        if (score < bestScore) {
+          bestScore = score;
+          minDistance = dist;
+          bestMatch = word;
+          if (spatial <= 0.6 && dist == 1) break;
+        }
       }
     }
 
@@ -102,6 +124,64 @@ class AutocorrectService {
     }
 
     return null;
+  }
+
+  static const Map<String, String> _qwertyNeighbors = {
+    'q': 'wa',
+    'w': 'qeas',
+    'e': 'wrsd',
+    'r': 'etdf',
+    't': 'ryfg',
+    'y': 'tugh',
+    'u': 'yijh',
+    'i': 'uokj',
+    'o': 'iplk',
+    'p': 'ol',
+    'a': 'qwsz',
+    's': 'awedxz',
+    'd': 'serfcx',
+    'f': 'drtgvc',
+    'g': 'ftyhbv',
+    'h': 'gyujnb',
+    'j': 'huikmn',
+    'k': 'jiolm',
+    'l': 'kop',
+    'z': 'asx',
+    'x': 'zsdc',
+    'c': 'xdfv',
+    'v': 'cfgb',
+    'b': 'vghn',
+    'n': 'bhjm',
+    'm': 'njk',
+  };
+
+  double _spatialLevenshtein(String s1, String s2) {
+    final m = s1.length;
+    final n = s2.length;
+    List<double> prev = List<double>.generate(n + 1, (j) => j.toDouble());
+    List<double> curr = List<double>.filled(n + 1, 0.0);
+
+    for (int i = 1; i <= m; i++) {
+      curr[0] = i.toDouble();
+      final ch1 = s1[i - 1];
+      for (int j = 1; j <= n; j++) {
+        final ch2 = s2[j - 1];
+        double subCost = 0.0;
+        if (ch1 != ch2) {
+          final neighbors = _qwertyNeighbors[ch1];
+          subCost = (neighbors != null && neighbors.contains(ch2)) ? 0.45 : 1.0;
+        }
+        final del = prev[j] + 1.0;
+        final ins = curr[j - 1] + 1.0;
+        final sub = prev[j - 1] + subCost;
+        curr[j] = min(min(del, ins), sub);
+      }
+      final tmp = prev;
+      prev = curr;
+      curr = tmp;
+    }
+
+    return prev[n];
   }
 
   int _levenshtein(String s1, String s2) {

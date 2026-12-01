@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import '../../data/preferences_helper.dart';
 import '../engine/bangla_phonetic_engine.dart';
 import 'dictionary_service.dart';
@@ -36,9 +37,26 @@ class SuggestionEngine {
   }) {
     final List<SuggestionCandidate> candidates = [];
 
+    // 0. Inline Math Calculator (e.g. "250+175=")
+    final mathResult = _evaluateInlineMath(contextBefore + composingWord);
+    if (mathResult != null) {
+      candidates.add(SuggestionCandidate(text: mathResult, isAutocorrect: true));
+      return candidates;
+    }
+
     // 1. If currently typing a word
     if (composingWord.isNotEmpty) {
       final cleanLower = composingWord.toLowerCase();
+
+      // Quick Date / Time chips
+      if (cleanLower == 'today' || cleanLower == 'date' || cleanLower == 'আজ') {
+        final formatted = DateFormat('dd MMM yyyy').format(DateTime.now());
+        candidates.add(SuggestionCandidate(text: formatted, isAutocorrect: false));
+      } else if (cleanLower == 'time' || cleanLower == 'সময়') {
+        final formatted = DateFormat('hh:mm a').format(DateTime.now());
+        candidates.add(SuggestionCandidate(text: formatted, isAutocorrect: false));
+      }
+
       final prefs = PreferencesHelper();
       final shortcuts = prefs.customShortcuts;
       if (shortcuts.containsKey(cleanLower)) {
@@ -55,7 +73,7 @@ class SuggestionEngine {
       }
 
       if (languageCode == 'bn_avro') {
-        // Bangla Avro Phonetic Suggestions + Bangla spelling correction fallback
+        // Bangla Avro Phonetic Suggestions + Bangla spelling correction + Bilingual English fallback
         final phoneticMatches = _banglaPhonetic.getPhoneticSuggestions(composingWord, limit: 3);
         for (int i = 0; i < phoneticMatches.length; i++) {
           final text = phoneticMatches[i];
@@ -74,6 +92,20 @@ class SuggestionEngine {
           if (spellFix != null && !candidates.any((c) => c.text == spellFix)) {
             candidates.add(SuggestionCandidate(text: spellFix, isAutocorrect: false));
           }
+        }
+        // Bilingual support: if user typed a valid English word in Avro mode, offer it as fallback
+        if (cleanLower.length >= 3 &&
+            _dictionaryService.containsExact(cleanLower, 'en_US') &&
+            !candidates.any((c) => c.text.toLowerCase() == cleanLower)) {
+          if (candidates.length >= 3) {
+            candidates[2] = SuggestionCandidate(text: composingWord);
+          } else {
+            candidates.add(SuggestionCandidate(text: composingWord));
+          }
+        }
+        final emoji = _contextualEmoji(composingWord, phoneticMatches.isNotEmpty ? phoneticMatches.first : null);
+        if (emoji != null && candidates.length < 3) {
+          candidates.add(SuggestionCandidate(text: emoji));
         }
       } else {
         // Direct language prefix + spell correction suggestions across ALL scripts
@@ -128,8 +160,123 @@ class SuggestionEngine {
           candidates.add(SuggestionCandidate(text: nw));
         }
       }
+      if (tokens.isNotEmpty) {
+        final emoji = _contextualEmoji(tokens.last, null);
+        if (emoji != null && !candidates.any((c) => c.text == emoji)) {
+          if (candidates.length >= 3) {
+            candidates[2] = SuggestionCandidate(text: emoji);
+          } else {
+            candidates.add(SuggestionCandidate(text: emoji));
+          }
+        }
+      }
     }
 
     return candidates.take(3).toList();
+  }
+
+  static const Map<String, String> _emojiTriggers = {
+    'love': '❤️',
+    'heart': '❤️',
+    'miss': '🥺',
+    'happy': '😊',
+    'smile': '😊',
+    'lol': '😂',
+    'haha': '😂',
+    'laugh': '😂',
+    'sad': '😔',
+    'sorry': '🙏',
+    'thanks': '🙏',
+    'thank': '🙏',
+    'please': '🙏',
+    'ok': '👍',
+    'okay': '👍',
+    'good': '👍',
+    'great': '🔥',
+    'awesome': '🔥',
+    'fire': '🔥',
+    'birthday': '🎂',
+    'cake': '🎂',
+    'party': '🎉',
+    'congrats': '🎉',
+    'coffee': '☕',
+    'tea': '☕',
+    'rain': '🌧️',
+    'sun': '☀️',
+    'moon': '🌙',
+    'eid': '🌙',
+    'sleep': '😴',
+    'night': '🌙',
+    'morning': '☀️',
+    'food': '🍽️',
+    'music': '🎵',
+    'phone': '📱',
+    'money': '💸',
+    'ভালোবাসা': '❤️',
+    'ভালোবাসি': '❤️',
+    'খুশি': '😊',
+    'হাসি': '😂',
+    'কষ্ট': '😔',
+    'দুঃখ': '😔',
+    'ধন্যবাদ': '🙏',
+    'মাফ': '🙏',
+    'শুভ': '✨',
+    'জন্মদিন': '🎂',
+    'চা': '☕',
+    'বৃষ্টি': '🌧️',
+    'ঈদ': '🌙',
+    'ঘুম': '😴',
+    'রাত': '🌙',
+    'সকাল': '☀️',
+    'ভালো': '👍',
+    'সুন্দর': '✨',
+    'আলহামদুলিল্লাহ': '🤲',
+    'ইনশাআল্লাহ': '🤲',
+    'দোয়া': '🤲',
+  };
+
+  String? _contextualEmoji(String word, String? altBangla) {
+    final low = word.trim().toLowerCase();
+    if (_emojiTriggers.containsKey(low)) return _emojiTriggers[low];
+    if (altBangla != null && _emojiTriggers.containsKey(altBangla)) {
+      return _emojiTriggers[altBangla];
+    }
+    return null;
+  }
+
+  String? _evaluateInlineMath(String text) {
+    final trimmed = text.trimRight();
+    if (!trimmed.endsWith('=')) return null;
+    final match = RegExp(r'(\d+(?:\.\d+)?)\s*([+\-*/])\s*(\d+(?:\.\d+)?)=$').firstMatch(trimmed);
+    if (match == null) return null;
+
+    final a = double.tryParse(match.group(1)!);
+    final op = match.group(2)!;
+    final b = double.tryParse(match.group(3)!);
+    if (a == null || b == null) return null;
+
+    double res;
+    switch (op) {
+      case '+':
+        res = a + b;
+        break;
+      case '-':
+        res = a - b;
+        break;
+      case '*':
+        res = a * b;
+        break;
+      case '/':
+        if (b == 0) return null;
+        res = a / b;
+        break;
+      default:
+        return null;
+    }
+
+    if (res == res.roundToDouble()) {
+      return res.toInt().toString();
+    }
+    return res.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
   }
 }

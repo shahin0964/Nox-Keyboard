@@ -2,108 +2,48 @@
 
 [![Android Build & Release](https://github.com/shahin0964/Nox-Keyboard/actions/workflows/build_apk.yml/badge.svg)](https://github.com/shahin0964/Nox-Keyboard/actions/workflows/build_apk.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Framework: Flutter](https://img.shields.io/badge/Framework-Flutter%20%2F%20Dart-02569B.svg)](https://flutter.dev)
 
-A complete, production-quality Android System Keyboard application inspired by the usability and functionality of Google Gboard. Built primarily in Flutter and Dart, with a high-performance Android `InputMethodService` native integration.
-
----
-
-## 🌟 Key Features
-
-### ⌨️ Comprehensive Keyboard Engine
-- **Multilingual Support**: Bangla (Bangladesh), English (US), English (UK), Hindi (Devanagari), Arabic (RTL), and Urdu (RTL).
-- **Bangla Phonetic Typing**: Intelligent Avro/Ridmik-style roman transliteration (`ami` → `আমি`, `bangla` → `বাংলা`, `kemon acho` → `কেমন আছো`, `dhonnobad` → `ধন্যবাদ`).
-- **Bangla Script Layout**: Full Probhat/National Bengali keyboard layout with vowels, consonants, kar forms, and virama/hasant (`্`) conjunct composition.
-- **Gesture Controls**:
-  - **Spacebar Glide Typing**: Drag horizontally across the spacebar to smoothly slide the cursor left and right.
-  - **Swipe Delete**: Swipe left from the Backspace key to delete entire words.
-- **Key Press Feedback**: Dynamic key popup bubbles, customizable audio clicks, and adjustable tactile haptic vibrations.
-- **Dedicated Number Row**: Toggleable 0-9 digits row directly above letter keys.
-- **Symbols & Punctuations**: Two comprehensive symbol pages (`?123` and `=\<`) with mathematical operators, currency symbols (`৳`, `$`, `€`, `£`, `₹`), brackets, and typographic marks.
-
-### 💡 Smart Typing & Suggestions
-- **Smart Autocorrection**: Real-time typo detection using Levenshtein edit distance and common misspelling normalization (`teh` → `the`, `adn` → `and`, `dont` → `don't`).
-- **Undo Autocorrect**: Tap backspace immediately after autocorrection to restore your original typed word.
-- **Next-Word Prediction**: High-frequency context bigrams (`how are` → `you`, `thank` → `you`).
-- **Personal Dictionary**: Save custom words, shortcuts, and slang that seamlessly integrate into the suggestion bar.
-- **Auto-Capitalization**: Automatically capitalizes sentence beginnings and proper nouns.
-- **Double-Space Period**: Automatically inserts `. ` when tapping space twice.
-
-### 🎨 Material 3 Theme System
-6 built-in professional themes:
-1. **Nox Dark**: Sleek deep slate (`#13151B`) with neon cyan accent (`#00E5FF`).
-2. **Nox Light**: Clean porcelain (`#ECEFF3`) with crisp white keys and indigo highlights.
-3. **Midnight Blue**: Deep sapphire navy (`#0B132B`) with glowing electric blue accents.
-4. **AMOLED Black**: True pure black (`#000000`) for maximum OLED battery savings with emerald green highlights.
-5. **Ocean**: Deep teal gradient (`#0A192F`) with aqua highlights.
-6. **Minimal White**: Ultra-clean minimalist styling with soft slate keys and warm accents.
-- **Custom Theme Visual Editor**: Full visual builder with live keyboard preview. Customize background colors, key surface colors, text colors, corner radii (0-18dp), border widths, and margins.
-
-### 🛠️ Expandable Toolbar & Panels
-- **Emoji Palette**: Rich categorized emoji picker (Smileys, Gestures, Hearts, Animals, Food, Travel, Activities) with real-time search and recent history.
-- **Clipboard History**: Pinned items, recent snippets, 1-tap paste, and unpinned clearing.
-- **Text Editing Pad**: Dedicated cursor navigation pad with D-pad arrows (Up, Down, Left, Right), Select All, Cut, Copy, and Paste.
-- **Voice Typing**: Live animated soundwave microphone panel with speech-to-text insertion.
-- **One-Handed Mode**: Instant left or right hand shrinking for effortless single-handed typing on large screens.
-
-### 🛡️ Privacy & Security First
-- **100% Local-First**: No keystrokes, clipboard snippets, or personal dictionary words are ever transmitted over the network.
-- **Secure Password Protection**: Android password and PIN fields automatically trigger Private Mode, disabling suggestions, learning, and autocorrection.
-- **Zero Telemetry**: No hidden analytics or user tracking.
+A fast, offline-first Android System Keyboard with smart Bangla Avro Phonetic typing, Gboard-grade touch precision, animated RGB & Material 3 themes, and 100% local privacy.
 
 ---
 
-## 🏗️ Technical Architecture
+## ✨ Features
 
-```
-lib/
-├── app/                  # App initialization, routing & theme wiring
-├── core/                 # Constants, base utilities & styling
-├── data/                 # Local persistence (SharedPreferences, custom themes, clips)
-├── features/
-│   ├── clipboard/        # Clipboard manager panel & settings
-│   ├── customization/    # Theme gallery & live custom theme builder
-│   ├── dashboard/        # Main dashboard & interactive test playground
-│   ├── emoji/            # Categorized emoji palette & recent tracker
-│   ├── language/         # Language management & phonetic switches
-│   ├── onboarding/       # 3-step system setup wizard (Enable, Default, Test)
-│   ├── privacy/          # Privacy policy & local storage audit
-│   ├── settings/         # Typing parameters, height sliders & dictionaries
-│   └── voice/            # Voice typing interface with pulsing orb
-├── keyboard/
-│   ├── engine/           # Typing engine, phonetic transliterator & gestures
-│   ├── layouts/          # QWERTY, Bangla, Hindi, Arabic, Urdu, Symbols
-│   ├── suggestions/      # Trie search, n-gram predictor & autocorrect
-│   └── widgets/          # KeyboardView, key widgets, popups & toolbar
-├── languages/            # Dictionaries (en_US, bn_BD, hi, ar, ur)
-├── services/             # MethodChannel platform bridge & mock engine
-├── themes/               # Theme models, 6 built-in presets & theme manager
-└── main.dart             # App & IME dual entrypoints
+### ⌨️ Multilingual & Bangla Avro Phonetic Engine
+- **Multilingual Layouts**: Bangla (Avro Phonetic & Standard Alphabetical with auto-kar), English (US & UK), Hindi (Devanagari), Arabic (RTL), and Urdu (RTL).
+- **Smart Avro Phonetic**: Dictionary-backed phonetic matching across 18,000+ Bangla words, Banglish shorthand (`kmn` → `কেমন`, `vlo` → `ভালো`), conjunct composition, and bilingual English fallback (`office`, `mobile`, `thanks` without switching keyboards).
+- **Gboard-Style Touch Precision**: Multi-touch pointer tracking, tighter character key hitboxes, and drag-off cancellation to prevent accidental neighbor key presses.
+- **Smart Context Punctuation**: Double-space automatically inserts `। ` in Bangla mode or `. ` in English mode; Email/URL fields automatically stay in Latin script.
+- **Gesture Controls**: Spacebar horizontal cursor glide, swipe-left on Backspace to delete whole words, and customizable hold-key shortcuts (Copy, Paste, Cut, Select All, Undo) with a toggle in settings.
 
-android/
-└── app/src/main/
-    ├── AndroidManifest.xml   # InputMethodService registration & permissions
-    ├── kotlin/com/Nox/Keyboard/
-    │   ├── MainActivity.kt           # Onboarding & settings platform channel
-    │   └── NoxInputMethodService.kt   # Native Android IME bridge (~200 lines)
-    └── res/xml/method.xml            # Input method subtypes (English & Bangla)
-```
+### 🧠 Offline Smart Suggestions & Utilities
+- **Spatial Autocorrect**: Keyboard-proximity weighted edit distance + frequency-ranked dictionary correction (`gppd` → `good`, `thsnks` → `thanks`).
+- **Context-Aware Emoji & Next-Word Prediction**: Natural English & Bangla bigram predictions plus automatic contextual emoji suggestions (`love` → ❤️, `thanks` → 🙏, `ভালোবাসা` → ❤️).
+- **One-Tap OTP & Link Paste Chip**: Automatically offers a 1-tap `Paste OTP` or `Paste Link` chip right in the toolbar when an OTP or URL is copied.
+- **Inline Calculator & Quick Date/Time**: Type `250+175=` for an instant `425` suggestion, or `today` / `time` for quick date and time insertion.
+
+### 🎨 Themes, Toolbar & Customization
+- **Animated RGB & Material 3 Themes**: Heart RGB, Spider Web RGB, Black Spider Ripple, RGB Gaming Wave, Cyberpunk Neon, Neon Wireframe, Nox Dark, AMOLED Black, and more.
+- **Custom Theme Studio**: Live visual editor for background colors, key surfaces, corner radii, borders, and animations.
+- **Expandable Toolbar**: Emoji Palette, Clipboard Manager (pinned text & temporary image/screenshot clips), Text Editing Pad, Voice Typing, One-Handed Mode, Number Row, and **Incognito Mode**.
+
+### 🛡️ 100% Offline Privacy
+- **Zero Telemetry & Zero API Keys**: All dictionaries, phonetic rules, autocorrect, and themes run 100% locally on-device.
+- **Password & Sensitive Field Protection**: Automatically disables learning, suggestions, and clipboard capture in password, OTP, and card fields.
+- **Incognito Mode**: One-tap incognito toggle pauses all word learning and clipboard capture.
 
 ---
 
-## 🚀 Building & Releasing
+## 📸 Screenshots
 
-### Prerequisites
-- Flutter SDK 3.19+
-- Android SDK 35 (Platform Tools & Build Tools 34.0.0+)
-- JDK 17 or 21
+| Splash Screen | Setup Wizard | Dashboard | Live Playground |
+|:---:|:---:|:---:|:---:|
+| <img src="screenshots/01_splash.jpg" width="200" /> | <img src="screenshots/02_onboarding.jpg" width="200" /> | <img src="screenshots/03_dashboard.jpg" width="200" /> | <img src="screenshots/04_playground.jpg" width="200" /> |
 
-### Local Build
-```bash
-flutter pub get
-flutter test
-flutter build apk --release
-```
+| Themes & RGB Studio | Typing & Smart Settings | Shortcuts | Key • Shortcut Keys |
+|:---:|:---:|:---:|:---:|
+| <img src="screenshots/05_themes.jpg" width="200" /> | <img src="screenshots/06_typing_settings.jpg" width="200" /> | <img src="screenshots/07_shortcuts.jpg" width="200" /> | <img src="screenshots/08_key_mode.jpg" width="200" /> |
 
-### GitHub Actions CI/CD
-The repository includes `.github/workflows/build_apk.yml` which automatically compiles release APKs and drafts GitHub releases upon pushing to `main`.
+| Clipboard Manager | Privacy & Security |
+|:---:|:---:|
+| <img src="screenshots/09_clipboard.jpg" width="200" /> | <img src="screenshots/10_privacy.jpg" width="200" /> |

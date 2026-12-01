@@ -45,5 +45,14 @@ class EnUsDictionary {
     'it is': ['a', 'good', 'great', 'time', 'very', 'not'],
     'do': ['not', 'you', 'it', 'we', 'they'],
     'do you': ['know', 'have', 'want', 'think', 'need', 'like'],
+    'happy': ['birthday', 'to', 'new', 'for', 'with'],
+    'i will': ['be', 'do', 'call', 'send', 'let', 'see'],
+    'on my': ['way', 'phone', 'mind'],
+    'please': ['let', 'send', 'check', 'call', 'help'],
+    'no': ['problem', 'worries', 'way', 'one'],
+    'can you': ['please', 'send', 'help', 'call', 'tell'],
+    'are you': ['okay', 'ready', 'coming', 'free', 'there'],
+    'i need': ['to', 'help', 'some', 'more', 'this'],
+    'talk to': ['you', 'me', 'him', 'her'],
   };
 }

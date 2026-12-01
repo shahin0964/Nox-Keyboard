@@ -202,11 +202,14 @@ class _NoxFirebaseViewState extends State<NoxKeyboardView>
     }
 
     return ClipRect(
-      child: Material(
-        color: theme.backgroundColor,
-        child: Container(
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Material(
           color: theme.backgroundColor,
-          child: keyboardBody,
+          child: Container(
+            color: theme.backgroundColor,
+            child: keyboardBody,
+          ),
         ),
       ),
     );

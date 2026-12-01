@@ -66,8 +66,13 @@ class KeyboardEngine extends ChangeNotifier {
   bool get isPassword => _isPassword;
 
   bool _isSensitive = false;
-  String _currentAppPackage = '';
-  String _sentenceBuffer = '';
+  bool _isEmailOrUri = false;
+  bool _isIncognito = false;
+  bool get isIncognito => _isIncognito;
+
+  String? _clipboardChipText;
+  String? _clipboardChipLabel;
+  String? get clipboardChipLabel => _clipboardChipLabel;
 
   bool _isKeyCommandMode = false;
   bool get isKeyCommandMode => _isKeyCommandMode;
@@ -138,6 +143,50 @@ class KeyboardEngine extends ChangeNotifier {
     notifyListeners();
   }
 
+  void toggleIncognito() {
+    _isIncognito = !_isIncognito;
+    notifyListeners();
+  }
+
+  void pasteClipboardChip() {
+    final text = _clipboardChipText;
+    if (text == null || text.isEmpty) return;
+    _bridge.commitText(text);
+    _contextBefore += text;
+    _clipboardChipText = null;
+    _clipboardChipLabel = null;
+    _updateSuggestions();
+    notifyListeners();
+  }
+
+  void dismissClipboardChip() {
+    if (_clipboardChipLabel == null) return;
+    _clipboardChipText = null;
+    _clipboardChipLabel = null;
+    notifyListeners();
+  }
+
+  void _detectClipboardChip(String clip) {
+    final trimmed = clip.trim();
+    if (trimmed.isEmpty || _isPassword || _isSensitive || _isIncognito) {
+      _clipboardChipText = null;
+      _clipboardChipLabel = null;
+      return;
+    }
+    if (RegExp(r'^\d{4,8}$').hasMatch(trimmed)) {
+      _clipboardChipText = trimmed;
+      _clipboardChipLabel = 'Paste $trimmed';
+      return;
+    }
+    if (RegExp(r'^(https?:\/\/|www\.)\S+$', caseSensitive: false).hasMatch(trimmed)) {
+      _clipboardChipText = trimmed;
+      _clipboardChipLabel = 'Paste Link';
+      return;
+    }
+    _clipboardChipText = null;
+    _clipboardChipLabel = null;
+  }
+
   DateTime? _lastSpaceTapTime;
 
   void _init() {
@@ -162,7 +211,6 @@ class KeyboardEngine extends ChangeNotifier {
     });
 
     _bridge.onStartInputCallback = (data) async {
-      _flushSentenceHistory();
       await _prefs.reload();
       await ThemeManager().init();
       await _langManager.init();
@@ -172,22 +220,27 @@ class KeyboardEngine extends ChangeNotifier {
       _isFloating = _prefs.isFloatingMode;
       _toolbarOrder = _prefs.toolbarOrder;
 
-      final clip = data['clipboardText'] as String? ?? '';
-      if (clip.trim().isNotEmpty) {
-        await _prefs.addClipboardItem(clip.trim());
-      }
-      final imgPath = data['clipboardImagePath'] as String? ?? '';
-      if (imgPath.trim().isNotEmpty) {
-        await _prefs.addImageClip(imgPath.trim());
-      }
-
       _isPassword = data['isPassword'] as bool? ?? false;
       final isNumberField = data['isNumber'] as bool? ?? false;
       _isSensitive = _isPassword || (data['isSensitive'] as bool? ?? false) || isNumberField;
-      _currentAppPackage = data['packageName'] as String? ?? '';
-      _sentenceBuffer = '';
-      if (_isPassword || _isSensitive) {
+      _isEmailOrUri = (data['isEmail'] as bool? ?? false) || (data['isUri'] as bool? ?? false);
+      if (_isPassword || _isSensitive || _isIncognito) {
         _isKeyCommandMode = false;
+        _clipboardChipText = null;
+        _clipboardChipLabel = null;
+      } else {
+        final clip = data['clipboardText'] as String? ?? '';
+        if (clip.trim().isNotEmpty) {
+          await _prefs.addClipboardItem(clip.trim());
+          _detectClipboardChip(clip);
+        } else {
+          _clipboardChipText = null;
+          _clipboardChipLabel = null;
+        }
+        final imgPath = data['clipboardImagePath'] as String? ?? '';
+        if (imgPath.trim().isNotEmpty) {
+          await _prefs.addImageClip(imgPath.trim());
+        }
       }
 
       _actionId = data['actionId'] as int? ?? 0;
@@ -202,7 +255,6 @@ class KeyboardEngine extends ChangeNotifier {
     };
 
     _bridge.onFinishInputCallback = () {
-      _flushSentenceHistory();
       _composingWord = '';
       _candidates.clear();
       _activePanel = KeyboardPanel.none;
@@ -353,6 +405,7 @@ class KeyboardEngine extends ChangeNotifier {
   };
 
   String? getCommandLabelForKey(String rawKey) {
+    if (!_prefs.holdShortcutsEnabled) return null;
     final clean = rawKey.trim().toLowerCase();
     if (clean.length != 1) return null;
     final mapping = _prefs.keyCommandsMap[clean];
@@ -418,7 +471,6 @@ class KeyboardEngine extends ChangeNotifier {
       final txt = mapping.substring(5);
       if (txt.isNotEmpty) {
         await _bridge.commitText(txt);
-        _appendToSentenceBuffer(txt);
         _setKeyFeedback('✓ Inserted snippet');
       }
     }
@@ -428,39 +480,6 @@ class KeyboardEngine extends ChangeNotifier {
       _gridRevision++;
       notifyListeners();
     }
-  }
-
-  void _appendToSentenceBuffer(String text) {
-    if (_isPassword || _isSensitive || !_prefs.isTypingHistoryEnabled) {
-      _sentenceBuffer = '';
-      return;
-    }
-    _sentenceBuffer += text;
-  }
-
-  void _trimSentenceBufferOne() {
-    if (_sentenceBuffer.isNotEmpty) {
-      _sentenceBuffer = _sentenceBuffer.substring(0, _sentenceBuffer.length - 1);
-    }
-  }
-
-  static bool _isLikelyPinOrCard(String s) {
-    final compact = s.replaceAll(RegExp(r'[\s\-]'), '');
-    if (RegExp(r'^\d{4,20}$').hasMatch(compact)) return true;
-    return false;
-  }
-
-  void _flushSentenceHistory() {
-    final raw = _sentenceBuffer;
-    _sentenceBuffer = '';
-    if (_isPassword || _isSensitive || !_prefs.isTypingHistoryEnabled) return;
-    final clean = raw.trim();
-    if (clean.length < 2 || _isLikelyPinOrCard(clean)) return;
-    _prefs.addTypingHistoryEntry(
-      text: clean,
-      language: _langManager.currentLanguage.nativeName,
-      packageName: _currentAppPackage,
-    );
   }
 
   void onKeyPress(
@@ -523,7 +542,7 @@ class KeyboardEngine extends ChangeNotifier {
   }
 
   void _learnCommittedWord(String word) {
-    if (_isPassword) return;
+    if (_isPassword || _isSensitive || _isIncognito) return;
     final clean = word.trim();
     if (clean.length < 2) return;
     _prefs.recordLearnedWord(clean);
@@ -550,7 +569,12 @@ class KeyboardEngine extends ChangeNotifier {
       }
     }
 
-    if (_isAvroActive && _mode == KeyboardMode.letters) {
+    final isLatinContext = _isEmailOrUri ||
+        _composingWord.contains('@') ||
+        _composingWord.toLowerCase().startsWith('http') ||
+        _composingWord.toLowerCase().startsWith('www.');
+
+    if (_isAvroActive && _mode == KeyboardMode.letters && !isLatinContext) {
       final isLetter = RegExp(r'[a-zA-Z]').hasMatch(char);
       if (isLetter) {
         // Live Avro Phonetic composing directly inside the target text box!
@@ -568,12 +592,10 @@ class KeyboardEngine extends ChangeNotifier {
               : _banglaPhonetic.parse(_composingWord);
           _bridge.commitText('$finalized$char');
           _learnCommittedWord(finalized);
-          _appendToSentenceBuffer('$finalized$char');
           _contextBefore += '$finalized$char';
           _composingWord = '';
         } else {
           _bridge.commitText(char);
-          _appendToSentenceBuffer(char);
           _contextBefore += char;
         }
         _updateSuggestions();
@@ -581,7 +603,6 @@ class KeyboardEngine extends ChangeNotifier {
     } else {
       // Commit text first for instant zero-lag appearance in active field
       _bridge.commitText(char);
-      _appendToSentenceBuffer(char);
       _contextBefore += char;
       final isLetter = _wordCharRegex.hasMatch(char);
       if (isLetter && _mode == KeyboardMode.letters) {
@@ -652,11 +673,9 @@ class KeyboardEngine extends ChangeNotifier {
         }
       } else {
         _bridge.deleteBackward();
-        _trimSentenceBufferOne();
       }
     } else {
       _bridge.deleteBackward();
-      _trimSentenceBufferOne();
       if (_contextBefore.isNotEmpty) {
         _contextBefore = _contextBefore.substring(0, _contextBefore.length - 1);
       }
@@ -680,7 +699,6 @@ class KeyboardEngine extends ChangeNotifier {
           : _banglaPhonetic.parse(_composingWord);
       _bridge.commitText('$candidate ');
       _learnCommittedWord(candidate);
-      _appendToSentenceBuffer('$candidate ');
       _contextBefore += '$candidate ';
       _composingWord = '';
       _updateSuggestions();
@@ -698,11 +716,9 @@ class KeyboardEngine extends ChangeNotifier {
         // Replace composing word with autocorrected word
         for (int i = 0; i < _composingWord.length; i++) {
           _bridge.deleteBackward();
-          _trimSentenceBufferOne();
         }
         _bridge.commitText('${center.text} ');
         _learnCommittedWord(center.text);
-        _appendToSentenceBuffer('${center.text} ');
         _autocorrectService.recordAutocorrect(_composingWord, center.text);
         _contextBefore += '${center.text} ';
         _composingWord = '';
@@ -717,17 +733,16 @@ class KeyboardEngine extends ChangeNotifier {
       _learnCommittedWord(_composingWord);
     }
 
-    // 3. Double-space period shortcut
+    // 3. Double-space period/dari shortcut
     final now = DateTime.now();
     if (_prefs.doubleSpacePeriod &&
         _lastSpaceTapTime != null &&
         now.difference(_lastSpaceTapTime!).inMilliseconds < 450 &&
         _contextBefore.endsWith(' ')) {
+      final sentenceEnd = _langManager.currentLanguage.code.startsWith('bn') ? '। ' : '. ';
       _bridge.deleteBackward();
-      _trimSentenceBufferOne();
-      _bridge.commitText('. ');
-      _appendToSentenceBuffer('. ');
-      _contextBefore = _contextBefore.substring(0, _contextBefore.length - 1) + '. ';
+      _bridge.commitText(sentenceEnd);
+      _contextBefore = _contextBefore.substring(0, _contextBefore.length - 1) + sentenceEnd;
       _lastSpaceTapTime = null;
       _composingWord = '';
       _updateSuggestions();
@@ -737,7 +752,6 @@ class KeyboardEngine extends ChangeNotifier {
 
     _lastSpaceTapTime = now;
     _bridge.commitText(' ');
-    _appendToSentenceBuffer(' ');
     _contextBefore += ' ';
     _composingWord = '';
     _updateSuggestions();
@@ -752,12 +766,10 @@ class KeyboardEngine extends ChangeNotifier {
             : _banglaPhonetic.parse(_composingWord);
         _bridge.commitText(finalized);
         _learnCommittedWord(finalized);
-        _appendToSentenceBuffer(finalized);
       } else {
         _learnCommittedWord(_composingWord);
       }
     }
-    _flushSentenceHistory();
     _composingWord = '';
     _candidates.clear();
     _bridge.performEditorAction(_actionId);
@@ -769,17 +781,14 @@ class KeyboardEngine extends ChangeNotifier {
 
     if (_isAvroActive) {
       _bridge.commitText('${candidate.text} ');
-      _appendToSentenceBuffer('${candidate.text} ');
       _contextBefore += '${candidate.text} ';
     } else {
       if (_composingWord.isNotEmpty) {
         for (int i = 0; i < _composingWord.length; i++) {
           _bridge.deleteBackward();
-          _trimSentenceBufferOne();
         }
       }
       _bridge.commitText('${candidate.text} ');
-      _appendToSentenceBuffer('${candidate.text} ');
       _contextBefore += '${candidate.text} ';
     }
 

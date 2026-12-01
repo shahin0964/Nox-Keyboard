@@ -71,13 +71,15 @@ class ToolbarWidget extends StatelessWidget {
             ),
           ),
 
-          // Center: Action Feedback OR typing word suggestions OR toolbar pills
+          // Center: Action Feedback OR typing word suggestions OR one-tap OTP/Link chip OR toolbar pills
           Expanded(
             child: engine.keyCommandFeedback != null
                 ? _buildKeyModeBanner()
                 : (hasSuggestions
                     ? _buildSuggestionsRow(context)
-                    : _buildToolsRow(context)),
+                    : (engine.clipboardChipLabel != null && !engine.forceShowToolbar
+                        ? _buildClipboardChipBanner()
+                        : _buildToolsRow(context))),
           ),
 
           // Right: Permanent Voice (Microphone) button (Gboard style)
@@ -174,6 +176,61 @@ class ToolbarWidget extends StatelessWidget {
           ),
         );
       }),
+    );
+  }
+
+  Widget _buildClipboardChipBanner() {
+    final label = engine.clipboardChipLabel ?? '';
+    final isLink = label == 'Paste Link';
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: () => engine.pasteClipboardChip(),
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: theme.accentColor.withOpacity(0.18),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: theme.accentColor.withOpacity(0.65), width: 1.0),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    isLink ? CupertinoIcons.link : CupertinoIcons.doc_on_clipboard_fill,
+                    size: 14,
+                    color: theme.accentColor,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: theme.accentColor,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        InkWell(
+          onTap: () => engine.dismissClipboardChip(),
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Icon(CupertinoIcons.xmark_circle_fill, size: 16, color: theme.secondaryTextColor),
+          ),
+        ),
+      ],
     );
   }
 

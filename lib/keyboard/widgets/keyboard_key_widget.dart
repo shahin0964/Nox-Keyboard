@@ -44,6 +44,8 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
   Timer? _repeatTimer;
   Timer? _previewDismissTimer;
   Offset _pointerDownPosition = Offset.zero;
+  int? _activePointerId;
+  DateTime? _lastTapTime;
   bool _hasTriggeredLongPress = false;
   bool _hasDraggedSpace = false;
   double _screenWidth = 360.0;
@@ -167,6 +169,12 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
   // --- Instant Pointer Event Handlers ---
 
   void _onPointerDown(PointerDownEvent event) {
+    if (_activePointerId != null) return;
+    final now = DateTime.now();
+    if (_lastTapTime != null && now.difference(_lastTapTime!).inMilliseconds < 25) {
+      return;
+    }
+    _activePointerId = event.pointer;
     _pointerDownPosition = event.position;
     _hasTriggeredLongPress = false;
     _hasDraggedSpace = false;
@@ -217,6 +225,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    if (_activePointerId != event.pointer) return;
     final distance = (event.position - _pointerDownPosition).distance;
 
     if (distance > 16) {
@@ -250,15 +259,19 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
   }
 
   void _onPointerUp(PointerUpEvent event) {
+    if (_activePointerId != event.pointer) return;
+    _activePointerId = null;
+    _lastTapTime = DateTime.now();
     _longPressTimer?.cancel();
     _repeatTimer?.cancel();
     _schedulePreviewDismiss();
     if (_isPressed) setState(() => _isPressed = false);
 
     final k = widget.keyboardKey;
+    final dragDist = (event.position - _pointerDownPosition).distance;
 
     if (k.action == KeyAction.character) {
-      if (!_hasTriggeredLongPress) {
+      if (!_hasTriggeredLongPress && dragDist <= 36.0) {
         final charToCommit = _getEffectiveChar();
         widget.engine.onKeyPress(k.copyWith(primary: charToCommit), skipFeedback: true);
       }
@@ -271,6 +284,8 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
+    if (_activePointerId != event.pointer) return;
+    _activePointerId = null;
     _longPressTimer?.cancel();
     _repeatTimer?.cancel();
     _schedulePreviewDismiss();
@@ -279,7 +294,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
     final k = widget.keyboardKey;
     if (k.action == KeyAction.character) {
       final distance = (event.position - _pointerDownPosition).distance;
-      if (distance < 42 && !_hasTriggeredLongPress) {
+      if (distance < 32 && !_hasTriggeredLongPress) {
         final charToCommit = _getEffectiveChar();
         widget.engine.onKeyPress(k.copyWith(primary: charToCommit), skipFeedback: true);
       }
@@ -475,16 +490,23 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
       ),
     );
 
+    final listener = Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: _onPointerDown,
+      onPointerMove: _onPointerMove,
+      onPointerUp: _onPointerUp,
+      onPointerCancel: _onPointerCancel,
+      child: keyContainer,
+    );
+
     return Expanded(
       flex: k.flex,
-      child: Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: _onPointerDown,
-        onPointerMove: _onPointerMove,
-        onPointerUp: _onPointerUp,
-        onPointerCancel: _onPointerCancel,
-        child: keyContainer,
-      ),
+      child: k.action == KeyAction.character
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 1.0, vertical: 0.5),
+              child: listener,
+            )
+          : listener,
     );
   }
 

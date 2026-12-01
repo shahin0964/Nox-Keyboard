@@ -14,6 +14,7 @@ class _KeyModeScreenState extends State<KeyModeScreen> {
   final PreferencesHelper _prefs = PreferencesHelper();
   Map<String, String> _commands = {};
   bool _stayActive = true;
+  bool _holdEnabled = true;
 
   static const Map<String, Map<String, dynamic>> _builtInActions = {
     'action:copy': {'title': 'Copy', 'desc': 'Copy selected text (Ctrl+C)', 'icon': CupertinoIcons.doc_on_doc},
@@ -56,6 +57,7 @@ class _KeyModeScreenState extends State<KeyModeScreen> {
     setState(() {
       _commands = Map<String, String>.from(_prefs.keyCommandsMap);
       _stayActive = _prefs.keyModeStayActive;
+      _holdEnabled = _prefs.holdShortcutsEnabled;
     });
   }
 
@@ -276,6 +278,30 @@ class _KeyModeScreenState extends State<KeyModeScreen> {
                   ),
                 ),
               ],
+            ),
+          ),
+
+          const SizedBox(height: 12),
+          GlassCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              activeColor: const Color(0xFF00E5FF),
+              title: const Text(
+                'Enable Hold-Key Shortcuts',
+                style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                _holdEnabled
+                    ? 'Hold C/V/X/A/Z for Copy, Paste, Cut, Select All, Undo'
+                    : 'Off — Hold keys to type alternate symbols (@, #, \$, %, *)',
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
+              ),
+              value: _holdEnabled,
+              onChanged: (val) async {
+                await _prefs.setHoldShortcutsEnabled(val);
+                if (mounted) setState(() => _holdEnabled = val);
+              },
             ),
           ),
 

@@ -15,7 +15,6 @@ class PreferencesHelper {
   Map<String, List<String>>? _learnedBigramsCache;
   List<String>? _userDictCache;
   List<String>? _toolbarOrderCache;
-  Map<String, List<Map<String, String>>>? _typingHistoryCache;
   Map<String, String>? _keyCommandsCache;
 
   void _invalidateCaches() {
@@ -24,13 +23,11 @@ class PreferencesHelper {
     _learnedBigramsCache = null;
     _userDictCache = null;
     _toolbarOrderCache = null;
-    _typingHistoryCache = null;
     _keyCommandsCache = null;
   }
 
   Future<void> init() async {
     _prefs ??= await SharedPreferences.getInstance();
-    await _seedDefaultDictionaryIfNeeded();
     await _ensureBanglaAvroEnabled();
   }
 
@@ -52,40 +49,6 @@ class PreferencesHelper {
         updated.insert(0, 'bn_avro');
       }
       await _prefs!.setStringList(AppConstants.keyEnabledLanguages, updated);
-    }
-  }
-
-  Future<void> _seedDefaultDictionaryIfNeeded() async {
-    if (_prefs == null) return;
-    final seeded = _prefs!.getBool(AppConstants.keyDictionarySeeded) ?? false;
-    if (seeded) return;
-
-    await _prefs!.setBool(AppConstants.keyDictionarySeeded, true);
-    if ((_prefs!.getStringList(AppConstants.keyUserDictionary) ?? []).isEmpty) {
-      await _prefs!.setStringList(AppConstants.keyUserDictionary, [
-        'nox',
-        'bangladesh',
-        'dhaka',
-        'assalamualaikum',
-        'alhamdulillah',
-        'inshallah',
-      ]);
-    }
-    if ((_prefs!.getString(AppConstants.keyCustomShortcuts) ?? '').isEmpty) {
-      await _prefs!.setString(
-        AppConstants.keyCustomShortcuts,
-        jsonEncode({
-          'slm': 'আসসালামু আলাইকুম',
-          'hlw': 'হ্যালো, কেমন আছেন?',
-          'brb': 'Be right back',
-          'omw': 'On my way!',
-          'thx': 'Thanks a lot!',
-          'ty': 'Thank you!',
-          'gm': 'Good morning!',
-          'gn': 'Good night!',
-          'np': 'No problem!',
-        }),
-      );
     }
   }
 
@@ -435,6 +398,7 @@ class PreferencesHelper {
     'themes',
     'oneHanded',
     'numbers',
+    'incognito',
     'settings',
     'voice',
   ];
@@ -457,6 +421,10 @@ class PreferencesHelper {
   bool get keyModeStayActive => _prefs?.getBool(AppConstants.keyKeyModeStayActive) ?? true;
   Future<bool> setKeyModeStayActive(bool val) async =>
       await _prefs?.setBool(AppConstants.keyKeyModeStayActive, val) ?? false;
+
+  bool get holdShortcutsEnabled => _prefs?.getBool(AppConstants.keyHoldShortcutsEnabled) ?? true;
+  Future<bool> setHoldShortcutsEnabled(bool val) async =>
+      await _prefs?.setBool(AppConstants.keyHoldShortcutsEnabled, val) ?? false;
 
   Map<String, String> get keyCommandsMap {
     if (_keyCommandsCache != null) return _keyCommandsCache!;
@@ -494,115 +462,6 @@ class PreferencesHelper {
   Future<void> resetKeyCommands() async {
     _keyCommandsCache = Map<String, String>.from(defaultKeyCommands);
     await _prefs?.remove(AppConstants.keyKeyCommandsMap);
-  }
-
-  // Date-by-Date Local Regular Text Typing History ("Data" screen)
-  bool get isTypingHistoryEnabled => _prefs?.getBool(AppConstants.keyTypingHistoryEnabled) ?? true;
-  Future<bool> setTypingHistoryEnabled(bool val) async =>
-      await _prefs?.setBool(AppConstants.keyTypingHistoryEnabled, val) ?? false;
-
-  Map<String, List<Map<String, String>>> get typingHistoryByDate {
-    if (_typingHistoryCache != null) return _typingHistoryCache!;
-    final raw = _prefs?.getString(AppConstants.keyTypingHistoryData);
-    if (raw == null || raw.isEmpty) {
-      _typingHistoryCache = {};
-      return _typingHistoryCache!;
-    }
-    try {
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      final Map<String, List<Map<String, String>>> parsed = {};
-      decoded.forEach((dateKey, value) {
-        if (value is List) {
-          parsed[dateKey] = value
-              .whereType<Map>()
-              .map((item) => item.map((k, v) => MapEntry(k.toString(), v.toString())))
-              .toList();
-        }
-      });
-      _typingHistoryCache = parsed;
-      return _typingHistoryCache!;
-    } catch (_) {
-      _typingHistoryCache = {};
-      return _typingHistoryCache!;
-    }
-  }
-
-  int get typingHistoryTotalCount {
-    int count = 0;
-    for (final entries in typingHistoryByDate.values) {
-      count += entries.length;
-    }
-    return count;
-  }
-
-  Future<void> addTypingHistoryEntry({
-    required String text,
-    required String language,
-    required String packageName,
-  }) async {
-    if (!isTypingHistoryEnabled) return;
-    final clean = text.trim();
-    if (clean.length < 2) return;
-
-    final now = DateTime.now();
-    final dateKey =
-        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    final timeStr =
-        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-
-    final map = typingHistoryByDate.map(
-      (k, v) => MapEntry(k, List<Map<String, String>>.from(v)),
-    );
-    final dayList = map.putIfAbsent(dateKey, () => []);
-    if (dayList.isNotEmpty && dayList.first['text'] == clean) return;
-
-    dayList.insert(0, {
-      'time': timeStr,
-      'text': clean,
-      'lang': language,
-      'app': packageName,
-    });
-    if (dayList.length > 150) {
-      dayList.removeRange(150, dayList.length);
-    }
-
-    final sortedDates = map.keys.toList()..sort((a, b) => b.compareTo(a));
-    if (sortedDates.length > 45) {
-      for (final oldDate in sortedDates.sublist(45)) {
-        map.remove(oldDate);
-      }
-    }
-
-    _typingHistoryCache = map;
-    await _prefs?.setString(AppConstants.keyTypingHistoryData, jsonEncode(map));
-  }
-
-  Future<void> deleteTypingHistoryEntry(String dateKey, int index) async {
-    final map = typingHistoryByDate.map(
-      (k, v) => MapEntry(k, List<Map<String, String>>.from(v)),
-    );
-    final dayList = map[dateKey];
-    if (dayList == null || index < 0 || index >= dayList.length) return;
-    dayList.removeAt(index);
-    if (dayList.isEmpty) {
-      map.remove(dateKey);
-    }
-    _typingHistoryCache = map;
-    await _prefs?.setString(AppConstants.keyTypingHistoryData, jsonEncode(map));
-  }
-
-  Future<void> deleteTypingHistoryDate(String dateKey) async {
-    final map = typingHistoryByDate.map(
-      (k, v) => MapEntry(k, List<Map<String, String>>.from(v)),
-    );
-    map.remove(dateKey);
-    _typingHistoryCache = map;
-    await _prefs?.setString(AppConstants.keyTypingHistoryData, jsonEncode(map));
-  }
-
-  Future<void> clearTypingHistory() async {
-    _typingHistoryCache = {};
-    await _prefs?.remove(AppConstants.keyTypingHistoryData);
   }
 
   List<String> get toolbarOrder {

@@ -56,5 +56,28 @@ void main() {
       );
       expect(bnCandidates.any((c) => c.text == 'বাংলাদেশ'), true);
     });
+
+    test('Contextual emoji & bilingual Avro fallback', () {
+      final engine = SuggestionEngine();
+      final nextCandidates = engine.getSuggestions(
+        composingWord: '',
+        contextBefore: 'thank you',
+        languageCode: 'en_US',
+        isBanglaPhonetic: false,
+        autocorrectEnabled: true,
+        nextWordEnabled: true,
+      );
+      expect(nextCandidates.any((c) => c.text == '🙏'), true);
+
+      final avroBilingual = engine.getSuggestions(
+        composingWord: 'office',
+        contextBefore: '',
+        languageCode: 'bn_avro',
+        isBanglaPhonetic: true,
+        autocorrectEnabled: true,
+        nextWordEnabled: true,
+      );
+      expect(avroBilingual.any((c) => c.text == 'office'), true);
+    });
   });
 }

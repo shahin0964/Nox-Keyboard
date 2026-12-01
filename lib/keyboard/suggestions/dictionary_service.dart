@@ -14,6 +14,7 @@ class DictionaryService {
 
   final Map<String, List<String>> _assetWords = {};
   final Map<String, HashSet<String>> _wordSets = {};
+  final Map<String, Map<String, int>> _wordRanks = {};
   final Map<String, Map<String, List<String>>> _prefixBuckets = {};
   final Map<String, Map<int, List<String>>> _lengthBuckets = {};
   final Map<String, Map<String, String>> _deleteIndex = {};
@@ -116,6 +117,7 @@ class DictionaryService {
 
   void _buildIndices(String group, List<String> words) {
     final HashSet<String> set = HashSet<String>();
+    final Map<String, int> ranks = {};
     final Map<String, List<String>> prefix = {};
     final Map<int, List<String>> lengths = {};
     final Map<String, String> deletes = {};
@@ -127,6 +129,7 @@ class DictionaryService {
       if (w.isEmpty) continue;
       final low = w.toLowerCase();
       set.add(low);
+      ranks.putIfAbsent(low, () => i);
 
       final firstChar = low[0];
       prefix.putIfAbsent(firstChar, () => []).add(w);
@@ -146,6 +149,7 @@ class DictionaryService {
     }
 
     _wordSets[group] = set;
+    _wordRanks[group] = ranks;
     _prefixBuckets[group] = prefix;
     _lengthBuckets[group] = lengths;
     _deleteIndex[group] = deletes;
@@ -173,6 +177,15 @@ class DictionaryService {
     final group = _groupFor(languageCode);
     _ensureSyncIndices(group);
     return _wordSets[group]?.contains(clean) ?? false;
+  }
+
+  /// Returns lower index for higher-frequency words, or 999999 if not found.
+  int getWordRank(String word, String languageCode) {
+    final clean = word.trim().toLowerCase();
+    if (clean.isEmpty) return 999999;
+    final group = _groupFor(languageCode);
+    _ensureSyncIndices(group);
+    return _wordRanks[group]?[clean] ?? 999999;
   }
 
   /// O(1) lookup for edit-distance-1 errors (deletions, insertions, swaps, substitutions).

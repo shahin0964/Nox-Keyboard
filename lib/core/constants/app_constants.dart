@@ -1,6 +1,6 @@
 class AppConstants {
   static const String appName = 'Nox Keyboard';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.0.16';
   static const String packageName = 'com.Nox.Keyboard';
   static const String imeServiceClass = 'com.Nox.Keyboard.NoxInputMethodService';
 
@@ -40,10 +40,9 @@ class AppConstants {
   static const String keyImageClips = 'image_clips';
   static const String keyToolbarOrder = 'toolbar_tool_order';
   static const String keyOnboardingCompleted = 'onboarding_completed';
-  static const String keyTypingHistoryData = 'typing_history_data';
-  static const String keyTypingHistoryEnabled = 'typing_history_enabled';
   static const String keyKeyCommandsMap = 'key_commands_map';
   static const String keyKeyModeStayActive = 'key_mode_stay_active';
+  static const String keyHoldShortcutsEnabled = 'hold_shortcuts_enabled';
 
   // Default Values
   static const double defaultKeyboardHeight = 275.0;

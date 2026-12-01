@@ -70,6 +70,16 @@ class KeyboardToolSpec {
         if (fromGrid) e.closePanel();
       },
     ),
+    'incognito': KeyboardToolSpec(
+      id: 'incognito',
+      icon: CupertinoIcons.eye_slash_fill,
+      label: 'Incognito',
+      isActive: (e) => e.isIncognito,
+      onTrigger: (e, {fromGrid = false}) {
+        e.toggleIncognito();
+        if (fromGrid) e.closePanel();
+      },
+    ),
     'settings': KeyboardToolSpec(
       id: 'settings',
       icon: CupertinoIcons.settings,

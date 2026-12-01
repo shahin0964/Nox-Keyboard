@@ -32,5 +32,11 @@ void main() {
       final res = engine.parse('ami');
       expect(res, 'আমি');
     });
+
+    test('Banglish SMS shorthand & conjuncts', () {
+      expect(engine.getExactWord('kmn'), 'কেমন');
+      expect(engine.getExactWord('vlo'), 'ভালো');
+      expect(engine.getExactWord('shomossha'), 'সমস্যা');
+    });
   });
 }
