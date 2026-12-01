@@ -378,8 +378,10 @@ class OtaUpdateManager(private val context: Context) {
     }
 
     fun compareSemVer(v1: String, v2: String): Int {
-        val p1 = v1.removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
-        val p2 = v2.removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
+        val clean1 = v1.removePrefix("v").removePrefix("V").split(Regex("[+-]")).first().trim()
+        val clean2 = v2.removePrefix("v").removePrefix("V").split(Regex("[+-]")).first().trim()
+        val p1 = clean1.split(".").map { it.toIntOrNull() ?: 0 }
+        val p2 = clean2.split(".").map { it.toIntOrNull() ?: 0 }
         val maxLen = maxOf(p1.size, p2.size)
         for (i in 0 until maxLen) {
             val a = if (i < p1.size) p1[i] else 0
