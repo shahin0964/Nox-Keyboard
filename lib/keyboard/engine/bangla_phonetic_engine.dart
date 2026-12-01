@@ -325,10 +325,12 @@ class BanglaPhoneticEngine {
     }
 
     // 3b. Smart Bangla inflection/suffix composition (e.g. dhakar -> ঢাকার, desher -> দেশের)
-    if (clean.length >= 4 && results.isEmpty) {
+    if (clean.length >= 4 &&
+        !_dictionary.containsKey(clean) &&
+        !dict.containsExact(transliterated, 'bn_BD')) {
       final inflected = _tryInflectedBangla(clean, dict);
       if (inflected != null && !results.contains(inflected)) {
-        results.add(inflected);
+        results.insert(0, inflected);
       }
     }
 
