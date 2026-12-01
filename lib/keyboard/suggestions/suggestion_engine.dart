@@ -64,11 +64,13 @@ class SuggestionEngine {
         candidates.add(SuggestionCandidate(text: shortcuts[cleanLower]!, isAutocorrect: true, isUserWord: true));
       }
 
-      // Prioritize user's personally learned words from their past typing
-      final learnedMatches = prefs.searchLearnedPrefix(composingWord, limit: 3);
-      for (final lw in learnedMatches) {
-        if (!candidates.any((c) => c.text == lw)) {
-          candidates.add(SuggestionCandidate(text: lw, isUserWord: true));
+      // Prioritize user's personally learned words only after 2+ characters (never hijack 1st letter)
+      if (languageCode != 'bn_avro' && composingWord.length >= 2) {
+        final learnedMatches = prefs.searchLearnedPrefix(composingWord, limit: 2);
+        for (final lw in learnedMatches) {
+          if (!candidates.any((c) => c.text == lw)) {
+            candidates.add(SuggestionCandidate(text: lw, isUserWord: true));
+          }
         }
       }
 

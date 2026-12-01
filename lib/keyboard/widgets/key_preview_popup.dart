@@ -23,8 +23,9 @@ class KeyPreviewPopup extends StatelessWidget {
         ? (Color.lerp(theme.keyPressedColor, Colors.white, 0.14) ?? theme.keyPressedColor)
         : theme.keyPressedColor;
 
-    return Material(
-      color: Colors.transparent,
+    return IgnorePointer(
+      child: Material(
+        color: Colors.transparent,
       child: Container(
         width: popupWidth,
         height: popupHeight,
@@ -51,6 +52,7 @@ class KeyPreviewPopup extends StatelessWidget {
             fontSize: 22,
             fontWeight: FontWeight.bold,
             letterSpacing: -0.3,
+          ),
           ),
         ),
       ),

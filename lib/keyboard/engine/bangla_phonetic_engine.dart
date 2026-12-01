@@ -313,28 +313,28 @@ class BanglaPhoneticEngine {
       }
     }
 
-    // 3. Prefix matches in Banglish dictionary
+    // 3. Ensure direct transliteration of typed letters is always prioritized before prefix completions
+    if (transliterated.isNotEmpty && !results.contains(transliterated)) {
+      results.add(transliterated);
+    }
+
+    // 4. Prefix matches in Banglish dictionary (suggestions only)
     for (final entry in _dictionary.entries) {
+      if (results.length >= limit) break;
       if (entry.key.startsWith(clean) && !results.contains(entry.value)) {
         results.add(entry.value);
-        if (results.length >= limit) break;
       }
     }
 
-    // 4. Prefix completions in full 18k Bangla dictionary
-    if (results.length < limit && transliterated.isNotEmpty) {
+    // 5. Prefix completions in full 18k Bangla dictionary (suggestions only)
+    if (results.length < limit && transliterated.isNotEmpty && clean.length >= 2) {
       final bnPrefixes = dict.searchPrefix(transliterated, 'bn_BD', limit: limit);
       for (final bp in bnPrefixes) {
+        if (results.length >= limit) break;
         if (!results.contains(bp)) {
           results.add(bp);
-          if (results.length >= limit) break;
         }
       }
-    }
-
-    // 5. Algorithmic transliteration fallback
-    if (transliterated.isNotEmpty && !results.contains(transliterated)) {
-      results.insert(results.isEmpty ? 0 : 1, transliterated);
     }
 
     return results.take(limit).toList();

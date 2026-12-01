@@ -580,16 +580,14 @@ class KeyboardEngine extends ChangeNotifier {
         // Live Avro Phonetic composing directly inside the target text box!
         _composingWord += char;
         _updateSuggestions();
-        final liveBangla = _candidates.isNotEmpty
-            ? _candidates.first.text
-            : _banglaPhonetic.parse(_composingWord);
+        final liveBangla = _banglaPhonetic.getExactWord(_composingWord) ??
+            _banglaPhonetic.parse(_composingWord);
         _bridge.setComposingText(liveBangla);
       } else {
         // Punctuation/digit finalizes active Avro word first, then commits punctuation
         if (_composingWord.isNotEmpty) {
-          final finalized = _candidates.isNotEmpty
-              ? _candidates.first.text
-              : _banglaPhonetic.parse(_composingWord);
+          final finalized = _banglaPhonetic.getExactWord(_composingWord) ??
+              _banglaPhonetic.parse(_composingWord);
           _bridge.commitText('$finalized$char');
           _learnCommittedWord(finalized);
           _contextBefore += '$finalized$char';
@@ -663,9 +661,8 @@ class KeyboardEngine extends ChangeNotifier {
       _updateSuggestions();
       if (_isAvroActive) {
         if (_composingWord.isNotEmpty) {
-          final liveBangla = _candidates.isNotEmpty
-              ? _candidates.first.text
-              : _banglaPhonetic.parse(_composingWord);
+          final liveBangla = _banglaPhonetic.getExactWord(_composingWord) ??
+              _banglaPhonetic.parse(_composingWord);
           _bridge.setComposingText(liveBangla);
         } else {
           _bridge.setComposingText('');
@@ -685,8 +682,10 @@ class KeyboardEngine extends ChangeNotifier {
   }
 
   void handleSwipeDelete() {
+    _bridge.finishComposingText();
     _bridge.deleteWordBackward();
     _composingWord = '';
+    _autocorrectService.clearLastAutocorrect();
     _updateSuggestions();
     notifyListeners();
   }

@@ -37,6 +37,8 @@ class KeyboardKeyWidget extends StatefulWidget {
 }
 
 class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
+  static _KeyboardKeyWidgetState? _pendingCharKey;
+
   bool _isPressed = false;
   OverlayEntry? _previewEntry;
   OverlayEntry? _alternatesEntry;
@@ -47,6 +49,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
   int? _activePointerId;
   DateTime? _lastTapTime;
   bool _hasTriggeredLongPress = false;
+  bool _hasCommittedOnRollover = false;
   bool _hasDraggedSpace = false;
   double _screenWidth = 360.0;
 
@@ -58,11 +61,25 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
 
   @override
   void dispose() {
+    if (_pendingCharKey == this) _pendingCharKey = null;
     _longPressTimer?.cancel();
     _repeatTimer?.cancel();
     _previewDismissTimer?.cancel();
     _removeOverlays();
     super.dispose();
+  }
+
+  void _flushPendingTap() {
+    if (_pendingCharKey == this) _pendingCharKey = null;
+    if (_hasCommittedOnRollover || _hasTriggeredLongPress) return;
+    _hasCommittedOnRollover = true;
+    _longPressTimer?.cancel();
+    _schedulePreviewDismiss();
+    final k = widget.keyboardKey;
+    if (k.action == KeyAction.character && mounted) {
+      final charToCommit = _getEffectiveChar();
+      widget.engine.onKeyPress(k.copyWith(primary: charToCommit), skipFeedback: true);
+    }
   }
 
   void _removeOverlays() {
@@ -174,9 +191,13 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
     if (_lastTapTime != null && now.difference(_lastTapTime!).inMilliseconds < 25) {
       return;
     }
+    if (_pendingCharKey != null && _pendingCharKey != this) {
+      _pendingCharKey!._flushPendingTap();
+    }
     _activePointerId = event.pointer;
     _pointerDownPosition = event.position;
     _hasTriggeredLongPress = false;
+    _hasCommittedOnRollover = false;
     _hasDraggedSpace = false;
     if (!_isPressed) setState(() => _isPressed = true);
     widget.onTapOrigin?.call(event.position);
@@ -187,6 +208,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
     HapticSoundService().onKeyFeedback(feedbackEffect);
 
     if (k.action == KeyAction.character) {
+      _pendingCharKey = this;
       _showPreviewPopup();
       final holdCmd = widget.engine.mode == KeyboardMode.letters
           ? widget.engine.getCommandLabelForKey(k.primary)
@@ -260,6 +282,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
 
   void _onPointerUp(PointerUpEvent event) {
     if (_activePointerId != event.pointer) return;
+    if (_pendingCharKey == this) _pendingCharKey = null;
     _activePointerId = null;
     _lastTapTime = DateTime.now();
     _longPressTimer?.cancel();
@@ -271,7 +294,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
     final dragDist = (event.position - _pointerDownPosition).distance;
 
     if (k.action == KeyAction.character) {
-      if (!_hasTriggeredLongPress && dragDist <= 36.0) {
+      if (!_hasTriggeredLongPress && !_hasCommittedOnRollover && dragDist <= 48.0) {
         final charToCommit = _getEffectiveChar();
         widget.engine.onKeyPress(k.copyWith(primary: charToCommit), skipFeedback: true);
       }
@@ -285,6 +308,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
 
   void _onPointerCancel(PointerCancelEvent event) {
     if (_activePointerId != event.pointer) return;
+    if (_pendingCharKey == this) _pendingCharKey = null;
     _activePointerId = null;
     _longPressTimer?.cancel();
     _repeatTimer?.cancel();
@@ -294,7 +318,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
     final k = widget.keyboardKey;
     if (k.action == KeyAction.character) {
       final distance = (event.position - _pointerDownPosition).distance;
-      if (distance < 32 && !_hasTriggeredLongPress) {
+      if (distance < 44 && !_hasTriggeredLongPress && !_hasCommittedOnRollover) {
         final charToCommit = _getEffectiveChar();
         widget.engine.onKeyPress(k.copyWith(primary: charToCommit), skipFeedback: true);
       }
