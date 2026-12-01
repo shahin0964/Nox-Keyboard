@@ -299,8 +299,23 @@ class BanglaPhoneticEngine {
       results.add(_dictionary[clean]!);
     }
 
-    // 2. Algorithmic transliteration + smart phonetic variants checked against bn_bd.txt
+    // 2. Always keep direct phonetic transliteration at index 0 so names & custom words are never overwritten
     final transliterated = parse(roman);
+    if (transliterated.isNotEmpty && !results.contains(transliterated)) {
+      results.add(transliterated);
+    }
+
+    // 2b. Smart Bangla inflection/suffix composition (e.g. dhakar -> ঢাকার, desher -> দেশের)
+    if (clean.length >= 4 &&
+        !_dictionary.containsKey(clean) &&
+        !dict.containsExact(transliterated, 'bn_BD')) {
+      final inflected = _tryInflectedBangla(clean, dict);
+      if (inflected != null && !results.contains(inflected)) {
+        results.add(inflected);
+      }
+    }
+
+    // 3. Phonetic variants checked against bn_bd.txt (for suggestion bar)
     final variants = _generatePhoneticVariants(transliterated);
     final List<MapEntry<String, int>> rankedDictHits = [];
 
@@ -319,17 +334,7 @@ class BanglaPhoneticEngine {
       }
     }
 
-    // 2b. Smart Bangla inflection/suffix composition (e.g. dhakar -> ঢাকার, desher -> দেশের)
-    if (clean.length >= 4 &&
-        !_dictionary.containsKey(clean) &&
-        !dict.containsExact(transliterated, 'bn_BD')) {
-      final inflected = _tryInflectedBangla(clean, dict);
-      if (inflected != null && !results.contains(inflected)) {
-        results.add(inflected);
-      }
-    }
-
-    // 3. Reverse-phonetic O(1) lookup across all 18,000+ Bangla words
+    // 4. Reverse-phonetic O(1) lookup across all 18,000+ Bangla words (for suggestion bar)
     if (clean.length >= 2) {
       final skeletonHits = dict.searchBnPhonetic(clean, transliterated, limit: limit);
       for (final sh in skeletonHits) {
@@ -338,11 +343,6 @@ class BanglaPhoneticEngine {
           if (results.length >= limit) return results.take(limit).toList();
         }
       }
-    }
-
-    // 4. Ensure direct transliteration of typed letters is always available
-    if (transliterated.isNotEmpty && !results.contains(transliterated)) {
-      results.add(transliterated);
     }
 
     // 5. Prefix matches in Banglish dictionary (suggestions only)

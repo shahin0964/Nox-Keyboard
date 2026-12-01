@@ -50,6 +50,10 @@ void main() {
       expect(engine.parse('dhormo'), 'ধর্ম');
       expect(engine.parse('ortho'), 'অর্থ');
       expect(engine.parse('tork').contains('র্ক'), true);
+      expect(engine.parse('shahin'), 'শাহিন');
+      expect(engine.parse('abir'), 'আবির');
+      expect(engine.parse('sohel'), 'সোহেল');
+      expect(engine.getPhoneticSuggestions('shahin').first, 'শাহিন');
     });
   });
 }
