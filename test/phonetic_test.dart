@@ -46,14 +46,32 @@ void main() {
       expect(engine.getPhoneticSuggestions('obostha').contains('অবস্থা'), true);
       expect(engine.getPhoneticSuggestions('dhakar').contains('ঢাকার'), true);
       expect(engine.getPhoneticSuggestions('banglades').contains('বাংলাদেশ'), true);
-      expect(engine.parse('kormo'), 'কর্ম');
-      expect(engine.parse('dhormo'), 'ধর্ম');
-      expect(engine.parse('ortho'), 'অর্থ');
-      expect(engine.parse('tork').contains('র্ক'), true);
+      // Common words: Banglish dictionary wins (what you see is what you get on space)
+      expect(engine.getTopCandidate('kormo'), 'কর্ম');
+      expect(engine.getTopCandidate('dhormo'), 'ধর্ম');
+      expect(engine.getTopCandidate('ortho'), 'অর্থ');
+      expect(engine.getTopCandidate('kemon'), 'কেমন');
+      // Names / unknown words keep the exact Avro transliteration
       expect(engine.parse('shahin'), 'শাহিন');
       expect(engine.parse('abir'), 'আবির');
-      expect(engine.parse('sohel'), 'সোহেল');
       expect(engine.getPhoneticSuggestions('shahin').first, 'শাহিন');
+    });
+
+    test('Official Avro Phonetic rules', () {
+      expect(engine.parse('amar sOnar bangla'), 'আমার সোনার বাংলা');
+      expect(engine.parse('kemon'), 'কেমন');
+      expect(engine.parse('bhalO'), 'ভালো');
+      expect(engine.parse('Taka'), 'টাকা');
+      expect(engine.parse('kOtha'), 'কোথা');
+      expect(engine.parse('obostha'), 'অবস্থা');
+      expect(engine.parse('kormo'), 'করম');
+    });
+
+    test('Learned choice becomes the first suggestion', () {
+      engine.learnChoice('sohel', 'সোহেল');
+      expect(engine.getTopCandidate('sohel'), 'সোহেল');
+      engine.forgetChoice('sohel');
+      expect(engine.getTopCandidate('sohel'), isNot('সোহেল'));
     });
   });
 }

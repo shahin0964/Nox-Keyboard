@@ -1,5 +1,5 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../core/constants/app_constants.dart';
 import '../../data/preferences_helper.dart';
 import '../../languages/language_manager.dart';
 import '../../languages/language_pack_loader.dart';
@@ -105,9 +105,7 @@ class KeyboardEngine extends ChangeNotifier {
   int _gridRevision = 0;
   int get gridRevision => _gridRevision;
 
-  static final RegExp _wordCharRegex = RegExp(
-    r'[a-zA-Z\u0981-\u09DF\u0900-\u0963\u0966-\u097F\u0621-\u065F\u0670-\u06D3]',
-  );
+  static final RegExp _wordCharRegex = RegExp(r'[\p{L}\p{M}]', unicode: true);
 
   static const Map<String, String> _banglaVowelToKar = {
     'আ': 'া',
@@ -153,12 +151,9 @@ class KeyboardEngine extends ChangeNotifier {
   void pasteClipboardChip() {
     final text = _clipboardChipText;
     if (text == null || text.isEmpty) return;
-    _bridge.commitText(text);
-    _contextBefore += text;
     _clipboardChipText = null;
     _clipboardChipLabel = null;
-    _updateSuggestions();
-    notifyListeners();
+    commitExternalText(text);
   }
 
   void dismissClipboardChip() {
@@ -191,24 +186,48 @@ class KeyboardEngine extends ChangeNotifier {
 
   DateTime? _lastSpaceTapTime;
 
+  // ---- Editor sync state ----
+  int _editSeq = 0; // increments on every local edit; stale editor reads are dropped
+  int _capsFlags = 0x4000; // TYPE_TEXT_FLAG_CAP_SENTENCES by default (mock / preview)
+  bool _noSuggestionsFlag = false;
+  bool _isNumberField = false;
+  bool _isEmailField = false;
+  bool _shiftIsAuto = false;
+  bool _shiftHeld = false;
+  bool _shiftChordUsed = false;
+  bool _autoSpaceInserted = false; // space added by a suggestion/glide pick (Gboard "phantom" space)
+  Map<String, String>? _lastAvroCommit; // {roman, bangla, suffix}
+  Map<String, String>? _lastGlide; // {word, suffix}
+  Timer? _resyncTimer;
+
+  static const int _capCharacters = 0x1000;
+  static const int _capWords = 0x2000;
+  static const int _capSentences = 0x4000;
+
   void _init() {
     _prefs.init().then((_) {
       _showNumberRow = _prefs.showNumberRow;
       _oneHandedMode = _prefs.oneHandedMode;
       _isFloating = _prefs.isFloatingMode;
       _toolbarOrder = _prefs.toolbarOrder;
+      _banglaPhonetic.loadLearnedChoices(_prefs.learnedAvroChoices);
       DictionaryService().ensureLoaded(_langManager.currentLanguage.code);
+      DictionaryService().ensureLoaded('en_US');
       _gridRevision++;
       notifyListeners();
     });
 
     _langManager.addListener(() {
+      if (_composingWord.isNotEmpty) {
+        _finishComposingAsIs();
+      }
       DictionaryService().evictUnusedLanguages(_langManager.currentLanguage.code);
       DictionaryService().ensureLoaded(_langManager.currentLanguage.code).then((_) {
         _updateSuggestions();
         notifyListeners();
       });
       _gridRevision++;
+      _refreshAutoShift();
       _updateSuggestions();
       notifyListeners();
     });
@@ -217,20 +236,53 @@ class KeyboardEngine extends ChangeNotifier {
       DictionaryService().evictUnusedLanguages(_langManager.currentLanguage.code);
     };
 
+    _bridge.onSelectionUpdateCallback = _onSelectionUpdate;
+
     _bridge.onStartInputCallback = (data) async {
+      // Reset typing state synchronously first so a fast first key press is never lost.
+      _composingWord = '';
+      _composingShown = '';
+      _autocorrectService.clearLastAutocorrect();
+      _lastAvroCommit = null;
+      _lastGlide = null;
+      _autoSpaceInserted = false;
+      _contextBefore = data['textBeforeCursor'] as String? ?? '';
+      _editSeq++;
+
+      _isPassword = data['isPassword'] as bool? ?? false;
+      _isNumberField = data['isNumber'] as bool? ?? false;
+      _isSensitive = _isPassword || (data['isSensitive'] as bool? ?? false) || _isNumberField;
+      _isEmailField = data['isEmail'] as bool? ?? false;
+      _isEmailOrUri = _isEmailField || (data['isUri'] as bool? ?? false) || (data['isUriLike'] as bool? ?? false);
+      _capsFlags = data['capsFlags'] as int? ?? 0;
+      _noSuggestionsFlag = data['noSuggestionsFlag'] as bool? ?? false;
+
+      final enterAction = data['enterAction'] as int?;
+      _actionId = enterAction ?? (data['actionId'] as int? ?? 0);
+      final label = data['actionLabel'] as String? ?? '';
+      _actionLabel = label.isNotEmpty ? label : _resolveActionLabel(_actionId);
+
+      _mode = _isNumberField ? KeyboardMode.symbols : KeyboardMode.letters;
+      _isCapsLock = false;
+      _isShifted = false;
+      _shiftIsAuto = false;
+      _forceShowToolbar = false;
+      _activePanel = KeyboardPanel.none;
+      _refreshAutoShift();
+      _gridRevision++;
+      _updateSuggestions();
+      notifyListeners();
+
       await _prefs.reload();
       await ThemeManager().init();
       await _langManager.init();
+      _banglaPhonetic.loadLearnedChoices(_prefs.learnedAvroChoices);
       DictionaryService().ensureLoaded(_langManager.currentLanguage.code);
       _showNumberRow = _prefs.showNumberRow;
       _oneHandedMode = _prefs.oneHandedMode;
       _isFloating = _prefs.isFloatingMode;
       _toolbarOrder = _prefs.toolbarOrder;
 
-      _isPassword = data['isPassword'] as bool? ?? false;
-      final isNumberField = data['isNumber'] as bool? ?? false;
-      _isSensitive = _isPassword || (data['isSensitive'] as bool? ?? false) || isNumberField;
-      _isEmailOrUri = (data['isEmail'] as bool? ?? false) || (data['isUri'] as bool? ?? false);
       if (_isPassword || _isSensitive || _isIncognito) {
         _isKeyCommandMode = false;
         _clipboardChipText = null;
@@ -249,14 +301,7 @@ class KeyboardEngine extends ChangeNotifier {
           await _prefs.addImageClip(imgPath.trim());
         }
       }
-
-      _actionId = data['actionId'] as int? ?? 0;
-      final label = data['actionLabel'] as String? ?? '';
-      _actionLabel = label.isNotEmpty ? label : _resolveActionLabel(_actionId);
-      _contextBefore = data['textBeforeCursor'] as String? ?? '';
-      _composingWord = '';
-      _forceShowToolbar = false;
-      _applyAutoCapitalizationIfNeeded();
+      _refreshAutoShift();
       _gridRevision++;
       _updateSuggestions();
       notifyListeners();
@@ -264,30 +309,149 @@ class KeyboardEngine extends ChangeNotifier {
 
     _bridge.onFinishInputCallback = () {
       _composingWord = '';
-      _candidates.clear();
+      _composingShown = '';
+      _candidates = [];
       _activePanel = KeyboardPanel.none;
       _forceShowToolbar = false;
       _isKeyCommandMode = false;
+      _shiftHeld = false;
+      _autocorrectService.clearLastAutocorrect();
+      _lastAvroCommit = null;
+      _lastGlide = null;
       _gridRevision++;
       notifyListeners();
     };
   }
 
-  void _applyAutoCapitalizationIfNeeded() {
+  // ---------------------------------------------------------------------------
+  // Editor synchronisation
+  // ---------------------------------------------------------------------------
+
+  /// Called by the native side for every cursor / selection change.
+  /// `external` = the user tapped somewhere else, selected text, or the app changed the text.
+  void _onSelectionUpdate(Map<String, dynamic> data) {
+    final external = data['external'] as bool? ?? false;
+    if (!external) return;
+    final selStart = data['selStart'] as int? ?? -1;
+    final selEnd = data['selEnd'] as int? ?? -1;
+
+    final hadComposing = _composingWord.isNotEmpty;
+    _composingWord = '';
+    _composingShown = '';
+    _autocorrectService.clearLastAutocorrect();
+    _lastAvroCommit = null;
+    _lastGlide = null;
+    _autoSpaceInserted = false;
+    _lastSpaceTapTime = null;
+    _editSeq++;
+    if (hadComposing) {
+      _bridge.finishComposingText();
+    }
+    _resyncFromEditor(tryResumeComposing: selStart == selEnd && selStart >= 0);
+  }
+
+  /// Re-reads the text before the cursor from the editor (source of truth).
+  Future<void> _resyncFromEditor({bool tryResumeComposing = false}) async {
+    final seq = _editSeq;
+    final before = await _bridge.getTextBeforeCursor(64);
+    if (seq != _editSeq || _composingWord.isNotEmpty) return;
+    if (_bridge.isMockMode) return;
+    _contextBefore = before;
+
+    if (tryResumeComposing && _canComposeLatinOrScript) {
+      final after = await _bridge.getTextAfterCursor(1);
+      if (seq != _editSeq) return;
+      final m = RegExp(r"[\p{L}\p{M}']+$", unicode: true).firstMatch(before);
+      final nextIsLetter = after.isNotEmpty && RegExp(r'[\p{L}\p{M}]', unicode: true).hasMatch(after[0]);
+      if (m != null && !nextIsLetter) {
+        final word = m.group(0)!;
+        if (word.isNotEmpty && word.length <= 32 && !word.startsWith("'")) {
+          _resumeComposing(word);
+        }
+      }
+    }
+    _refreshAutoShift();
+    _updateSuggestions();
+    _gridRevision++;
+    notifyListeners();
+  }
+
+  /// Re-attaches the underline to [word] (the text right before the cursor).
+  /// Dart state is updated first; the native side verifies the text atomically and the
+  /// channel keeps the order, so keys typed right after continue the same word.
+  void _resumeComposing(String word) {
+    if (word.isEmpty || !_contextBefore.endsWith(word)) return;
+    _editSeq++;
+    _composingWord = word;
+    _composingShown = word;
+    _contextBefore = _contextBefore.substring(0, _contextBefore.length - word.length);
+    final seq = _editSeq;
+    _bridge.setComposingRegionBeforeCursor(word.length, expected: word).then((ok) {
+      if (!ok && seq == _editSeq && _composingWord == word) {
+        // Editor text differed: drop the composing state and re-read the field.
+        _composingWord = '';
+        _composingShown = '';
+        _contextBefore += word;
+        _resyncFromEditor();
+      }
+    });
+  }
+
+  void _scheduleResync() {
+    _resyncTimer?.cancel();
+    _resyncTimer = Timer(const Duration(milliseconds: 160), () {
+      if (_composingWord.isEmpty) _resyncFromEditor();
+    });
+  }
+
+  /// Languages where the current word is kept as an (underlined) composing region.
+  bool get _canComposeLatinOrScript => !_isPassword && !_isAvroActive && _mode == KeyboardMode.letters;
+
+  bool get _autocorrectAllowed =>
+      _prefs.autoCorrection &&
+      !_isPassword &&
+      !_isSensitive &&
+      !_isEmailOrUri &&
+      !_noSuggestionsFlag &&
+      _langManager.currentLanguage.code.startsWith('en');
+
+  // ---------------------------------------------------------------------------
+  // Auto-capitalisation (follows the editor's caps flags like Gboard)
+  // ---------------------------------------------------------------------------
+
+  bool _shouldAutoCap() {
     if (!_prefs.autoCapitalization ||
-        _isCapsLock ||
         _isPassword ||
         _isEmailOrUri ||
+        _isAvroActive || // Avro uses upper-case letters for different Bangla letters (T=ট, O=ও …)
+        _isKeyCommandMode ||
         !_langManager.currentLanguage.supportsAutoCap ||
         _mode != KeyboardMode.letters) {
-      return;
+      return false;
     }
-    final shouldCap = _contextBefore.isEmpty ||
-        RegExp(r'(?:^|[.!?]\s+|\n\s*)$').hasMatch(_contextBefore);
-    if (shouldCap && !_isShifted) {
-      _isShifted = true;
+    final flags = _bridge.isMockMode ? _capSentences : _capsFlags;
+    final text = _contextBefore + _composingShown;
+    if ((flags & _capCharacters) != 0) return true;
+    if ((flags & _capWords) != 0) {
+      return text.isEmpty || RegExp(r'\s$').hasMatch(text);
     }
+    if ((flags & _capSentences) != 0) {
+      return text.trim().isEmpty || RegExp(r'(?:[.!?]\s+|\n\s*)$').hasMatch(text);
+    }
+    return false;
   }
+
+  void _refreshAutoShift() {
+    if (_isCapsLock || _shiftHeld) return;
+    if (_isShifted && !_shiftIsAuto) return; // user pressed shift manually
+    final cap = _shouldAutoCap();
+    if (cap != _isShifted) {
+      _isShifted = cap;
+      _gridRevision++;
+    }
+    _shiftIsAuto = cap;
+  }
+
 
   String _resolveActionLabel(int actionId) {
     switch (actionId) {
@@ -311,6 +475,19 @@ class KeyboardEngine extends ChangeNotifier {
   }
 
   KeyboardPage get activePage {
+    final page = _basePage;
+    if (_mode != KeyboardMode.letters || !_isEmailOrUri || page.rows.isEmpty) return page;
+    // Gboard shows '@' (e-mail) or '/' (URL) next to the space bar in those fields.
+    final last = page.rows.last;
+    final replaced = last.keys
+        .map((k) => (k.action == KeyAction.character && k.primary == ',')
+            ? k.copyWith(primary: _isEmailField ? '@' : '/', alternateChars: const [',', '@', '/', '-', '_'])
+            : k)
+        .toList();
+    return KeyboardPage(rows: [...page.rows.take(page.rows.length - 1), KeyboardRow(keys: replaced)]);
+  }
+
+  KeyboardPage get _basePage {
     if (_isKeyCommandMode && _mode == KeyboardMode.letters) {
       return EnglishLayout.getPage(isShifted: false, isCapsLock: false);
     }
@@ -390,6 +567,10 @@ class KeyboardEngine extends ChangeNotifier {
   }
 
   void openPanel(KeyboardPanel panel) {
+    if (panel != KeyboardPanel.none && _activePanel != panel) {
+      _finishComposingAsIs();
+      _updateSuggestions();
+    }
     _activePanel = (_activePanel == panel) ? KeyboardPanel.none : panel;
     _gridRevision++;
     notifyListeners();
@@ -402,6 +583,7 @@ class KeyboardEngine extends ChangeNotifier {
   }
 
   void toggleKeyCommandMode() {
+    _finishComposingAsIs();
     _isKeyCommandMode = !_isKeyCommandMode;
     _activePanel = KeyboardPanel.none;
     if (_isKeyCommandMode) {
@@ -451,11 +633,9 @@ class KeyboardEngine extends ChangeNotifier {
   }
 
   Future<void> triggerHoldCommand(String char) async {
-    if (_isAvroActive && _composingWord.isNotEmpty) {
-      await _bridge.finishComposingText();
-      _composingWord = '';
-    }
+    _finishComposingAsIs();
     await _handleKeyCommand(char);
+    _scheduleResync();
   }
 
   void _setKeyFeedback(String msg) {
@@ -512,6 +692,17 @@ class KeyboardEngine extends ChangeNotifier {
     }
   }
 
+  void _learnCommittedWord(String word) {
+    if (_isPassword || _isSensitive || _isIncognito) return;
+    final clean = word.trim();
+    if (clean.length < 2) return;
+    _prefs.recordLearnedWord(clean);
+    if (_lastCommittedWord.isNotEmpty) {
+      _prefs.recordLearnedBigram(_lastCommittedWord, clean);
+    }
+    _lastCommittedWord = clean;
+  }
+
   void onKeyPress(
     KeyboardKey key, {
     bool skipFeedback = false,
@@ -540,12 +731,10 @@ class KeyboardEngine extends ChangeNotifier {
         _handleEnter();
         break;
       case KeyAction.switchSymbols:
-        if (_isAvroActive && _composingWord.isNotEmpty) {
-          _bridge.finishComposingText();
-          _composingWord = '';
-        }
+        _finishComposingAsIs();
         _mode = KeyboardMode.symbols;
         _gridRevision++;
+        _updateSuggestions();
         notifyListeners();
         break;
       case KeyAction.switchMoreSymbols:
@@ -555,14 +744,12 @@ class KeyboardEngine extends ChangeNotifier {
         break;
       case KeyAction.switchLetters:
         _mode = KeyboardMode.letters;
+        _refreshAutoShift();
         _gridRevision++;
         notifyListeners();
         break;
       case KeyAction.switchLanguage:
-        if (_isAvroActive && _composingWord.isNotEmpty) {
-          _bridge.finishComposingText();
-          _composingWord = '';
-        }
+        _finishComposingAsIs();
         _langManager.cycleNextLanguage();
         break;
       case KeyAction.emoji:
@@ -571,30 +758,160 @@ class KeyboardEngine extends ChangeNotifier {
     }
   }
 
-  void _learnCommittedWord(String word) {
-    if (_isPassword || _isSensitive || _isIncognito) return;
-    final clean = word.trim();
-    if (clean.length < 2) return;
-    _prefs.recordLearnedWord(clean);
-    if (_lastCommittedWord.isNotEmpty) {
-      _prefs.recordLearnedBigram(_lastCommittedWord, clean);
+  // ---------------------------------------------------------------------------
+  // Shift (tap, double-tap caps lock, hold-and-type chord)
+  // ---------------------------------------------------------------------------
+
+  void setShiftHeld(bool held) {
+    if (held) {
+      _shiftHeld = true;
+      _shiftChordUsed = false;
+      return;
     }
-    _lastCommittedWord = clean;
+    _shiftHeld = false;
+    if (_shiftChordUsed && !_isCapsLock) {
+      _isShifted = false;
+      _shiftIsAuto = false;
+      _gridRevision++;
+      notifyListeners();
+    }
+    _shiftChordUsed = false;
   }
+
+  void _handleShift() {
+    final now = DateTime.now();
+    if (_lastShiftTapTime != null && now.difference(_lastShiftTapTime!).inMilliseconds < 320) {
+      // Double tap -> Caps Lock
+      _isCapsLock = !_isCapsLock;
+      _isShifted = _isCapsLock;
+      _lastShiftTapTime = null;
+    } else if (_isCapsLock) {
+      _isCapsLock = false;
+      _isShifted = false;
+      _lastShiftTapTime = now;
+    } else {
+      _isShifted = !_isShifted;
+      _lastShiftTapTime = now;
+    }
+    _shiftIsAuto = false;
+    _gridRevision++;
+    notifyListeners();
+  }
+
+  void _afterCharShiftUpdate() {
+    if (_shiftHeld) {
+      _shiftChordUsed = true;
+      return;
+    }
+    if (_isShifted && !_isCapsLock) {
+      _isShifted = false;
+      _shiftIsAuto = false;
+      _gridRevision++;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Composing helpers
+  // ---------------------------------------------------------------------------
+
+  /// What is currently underlined in the editor.
+  String _composingShown = '';
+
+  String _avroTop() {
+    if (_candidates.isNotEmpty && _isAvroActive) {
+      final first = _candidates.first.text;
+      if (first.isNotEmpty) return first;
+    }
+    return _banglaPhonetic.getTopCandidate(_composingWord);
+  }
+
+  void _showComposing() {
+    if (_composingWord.isEmpty) {
+      if (_composingShown.isNotEmpty) {
+        _bridge.setComposingText('');
+        _bridge.finishComposingText();
+      }
+      _composingShown = '';
+      return;
+    }
+    final shown = _isAvroActive ? _avroTop() : _composingWord;
+    _composingShown = shown;
+    _bridge.setComposingText(shown);
+  }
+
+  /// Commits the composing region as it is currently displayed (no correction).
+  void _finishComposingAsIs() {
+    if (_composingWord.isEmpty) return;
+    final text = _composingShown.isNotEmpty ? _composingShown : _composingWord;
+    _bridge.commitText(text);
+    _contextBefore += text;
+    _learnCommittedWord(text);
+    if (_isAvroActive) {
+      _lastAvroCommit = {'roman': _composingWord, 'bangla': text, 'suffix': ''};
+    }
+    _composingWord = '';
+    _composingShown = '';
+    _editSeq++;
+  }
+
+  /// Commits the current word followed by [separator], applying autocorrect when allowed.
+  /// Returns the text that was committed for the word.
+  String _commitWordWithSeparator(String separator, {required bool allowAutocorrect}) {
+    _editSeq++;
+    if (_composingWord.isEmpty) {
+      if (separator.isNotEmpty) {
+        _bridge.commitText(separator);
+        _contextBefore += separator;
+      }
+      return '';
+    }
+
+    String word;
+    if (_isAvroActive) {
+      word = _avroTop();
+      _lastAvroCommit = {'roman': _composingWord, 'bangla': word, 'suffix': separator};
+      _autocorrectService.clearLastAutocorrect();
+    } else {
+      word = _composingWord;
+      _autocorrectService.clearLastAutocorrect();
+      if (allowAutocorrect && _autocorrectAllowed && _candidates.isNotEmpty) {
+        final auto = _candidates.where((c) => c.isAutocorrect).toList();
+        if (auto.isNotEmpty && auto.first.text != _composingWord) {
+          word = auto.first.text;
+          _autocorrectService.recordAutocorrect(_composingWord, word);
+        }
+      }
+    }
+
+    _bridge.commitText('$word$separator');
+    _contextBefore += '$word$separator';
+    _learnCommittedWord(word);
+    _composingWord = '';
+    _composingShown = '';
+    return word;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Characters
+  // ---------------------------------------------------------------------------
+
+  static final RegExp _sentencePunct = RegExp(r'^[.,!?;:।)]$');
 
   void _handleCharacter(String char, {bool bypassAutoKar = false}) {
     _forceShowToolbar = false;
+    _lastGlide = null;
 
     if (_isKeyCommandMode && _mode == KeyboardMode.letters) {
       _handleKeyCommand(char);
       return;
     }
 
-    if (!bypassAutoKar &&
-        _mode == KeyboardMode.letters &&
-        _langManager.currentLanguage.code == 'bn_BD') {
+    final langCode = _langManager.currentLanguage.code;
+
+    // Standard Bangla (alphabetical): vowel right after a consonant becomes its kar sign.
+    if (!bypassAutoKar && _mode == KeyboardMode.letters && langCode == 'bn_BD') {
       final mappedKar = _banglaVowelToKar[char];
-      if (mappedKar != null && _banglaConsonantEndRegex.hasMatch(_contextBefore)) {
+      if (mappedKar != null && _banglaConsonantEndRegex.hasMatch(_contextBefore + _composingShown)) {
         char = mappedKar;
       }
     }
@@ -604,296 +921,445 @@ class KeyboardEngine extends ChangeNotifier {
         _composingWord.toLowerCase().startsWith('http') ||
         _composingWord.toLowerCase().startsWith('www.');
 
+    // ---------------- Avro phonetic ----------------
     if (_isAvroActive && _mode == KeyboardMode.letters && !isLatinContext) {
-      final isLetter = RegExp(r'[a-zA-Z]').hasMatch(char);
-      if (isLetter) {
-        // Live Avro Phonetic composing directly inside the target text box!
+      final isRomanLetter = RegExp(r'[a-zA-Z]').hasMatch(char);
+      // Avro uses ` (hasanta) and some punctuation inside words: k`… ; keep them composing too
+      final continuesWord = isRomanLetter || (char == '`' && _composingWord.isNotEmpty);
+      if (continuesWord) {
+        _lastAvroCommit = null;
+        _autocorrectService.clearLastAutocorrect();
+        _autoSpaceInserted = false;
         _composingWord += char;
+        _editSeq++;
         _updateSuggestions();
-        final liveBangla = _banglaPhonetic.getExactWord(_composingWord) ??
-            _banglaPhonetic.parse(_composingWord);
-        _bridge.setComposingText(liveBangla);
-      } else {
-        // Punctuation/digit finalizes active Avro word first, then commits punctuation
-        if (_composingWord.isNotEmpty) {
-          final finalized = _banglaPhonetic.getExactWord(_composingWord) ??
-              _banglaPhonetic.parse(_composingWord);
-          _bridge.commitText('$finalized$char');
-          _learnCommittedWord(finalized);
-          _contextBefore += '$finalized$char';
-          _composingWord = '';
-        } else {
-          _bridge.commitText(char);
-          _contextBefore += char;
-        }
-        _updateSuggestions();
-      }
-    } else {
-      // Commit text first for instant zero-lag appearance in active field
-      final isAutoSpacePunc = _prefs.autoSpacePunctuation &&
-          _mode == KeyboardMode.letters &&
-          !_isEmailOrUri &&
-          (char == ',' || char == '.' || char == '।' || char == '?' || char == '!') &&
-          !(_contextBefore.isNotEmpty && RegExp(r'\d$').hasMatch(_contextBefore) && char == '.');
-
-      if (isAutoSpacePunc) {
-        if (_composingWord.isNotEmpty) {
-          _learnCommittedWord(_composingWord);
-          _composingWord = '';
-        }
-        if (_contextBefore.endsWith(' ') && !_contextBefore.endsWith('  ')) {
-          _bridge.deleteBackward();
-          _contextBefore = _contextBefore.substring(0, _contextBefore.length - 1);
-        }
-        _bridge.commitText('$char ');
-        _contextBefore += '$char ';
-        if (char == '.' || char == '?' || char == '!') {
-          _applyAutoCapitalizationIfNeeded();
-        }
-        _updateSuggestions();
-        if (_isShifted && !_isCapsLock && !(char == '.' || char == '?' || char == '!')) {
-          _isShifted = false;
-          _gridRevision++;
-        }
+        _showComposing();
+        _afterCharShiftUpdate();
         notifyListeners();
         return;
       }
-
-      _bridge.commitText(char);
-      _contextBefore += char;
-      final isLetter = _wordCharRegex.hasMatch(char);
-      if (isLetter && _mode == KeyboardMode.letters) {
-        _composingWord += char;
-      } else {
-        if (_composingWord.isNotEmpty) {
-          _learnCommittedWord(_composingWord);
-          _composingWord = '';
-        }
-      }
-      _updateSuggestions();
+      // Separator: commit the shown Bangla word, then the character.
+      _commitPunctuation(char);
+      return;
     }
 
-    // Auto unshift after single shift tap
-    if (_isShifted && !_isCapsLock) {
-      _isShifted = false;
-      _gridRevision++;
-    }
-    notifyListeners();
-  }
+    // ---------------- All other languages ----------------
+    final isWordChar = _wordCharRegex.hasMatch(char) ||
+        (char == "'" && _composingWord.isNotEmpty && langCode.startsWith('en')) ||
+        RegExp(r'[ঁ-ঃ়-ৗৢৣऀ-ःऺ-ॏ॑-ॗً-ٰٟ]')
+            .hasMatch(char); // vowel signs / combining marks continue the word
 
-  void _handleShift() {
-    final now = DateTime.now();
-    if (_lastShiftTapTime != null && now.difference(_lastShiftTapTime!).inMilliseconds < 400) {
-      // Double tap -> Caps Lock
-      _isCapsLock = !_isCapsLock;
-      _isShifted = _isCapsLock;
-      _lastShiftTapTime = null;
-    } else {
-      _isCapsLock = false;
-      _isShifted = !_isShifted;
-      _lastShiftTapTime = now;
-    }
-    _gridRevision++;
-    notifyListeners();
-  }
-
-  void _handleBackspace() {
-    // Check if we should undo autocorrection
-    final lastAuto = _autocorrectService.lastAutocorrection;
-    if (lastAuto != null && _composingWord.isEmpty) {
-      final original = lastAuto['original']!;
-      final corrected = lastAuto['corrected']!;
-      // Delete the corrected word + space and restore original
-      for (int i = 0; i <= corrected.length; i++) {
-        _bridge.deleteBackward();
-      }
-      _bridge.commitText(original);
+    if (isWordChar && _mode == KeyboardMode.letters && !_isPassword && !isLatinContext) {
       _autocorrectService.clearLastAutocorrect();
-      _composingWord = original;
+      _lastAvroCommit = null;
+      _autoSpaceInserted = false;
+      _composingWord += char;
+      _editSeq++;
+      _composingShown = _composingWord;
+      _bridge.setComposingText(_composingWord);
       _updateSuggestions();
+      _afterCharShiftUpdate();
       notifyListeners();
       return;
     }
 
-    if (_composingWord.isNotEmpty) {
-      _composingWord = _composingWord.substring(0, _composingWord.length - 1);
-      _updateSuggestions();
-      if (_isAvroActive) {
-        if (_composingWord.isNotEmpty) {
-          final liveBangla = _banglaPhonetic.getExactWord(_composingWord) ??
-              _banglaPhonetic.parse(_composingWord);
-          _bridge.setComposingText(liveBangla);
-        } else {
-          _bridge.setComposingText('');
-          _bridge.finishComposingText();
-        }
-      } else {
-        _bridge.deleteBackward();
+    {
+      if (_composingWord.isNotEmpty &&
+          isLatinContext &&
+          !_isPassword &&
+          (char == '.' || char == '@' || char == '/' || char == '-' || char == '_')) {
+        // keep e-mail / URL as one composing chunk
+        _composingWord += char;
+        _composingShown = _composingWord;
+        _bridge.setComposingText(_composingWord);
+        _editSeq++;
+        _updateSuggestions();
+        notifyListeners();
+        return;
       }
-    } else {
-      _bridge.deleteBackward();
-      if (_contextBefore.isNotEmpty) {
-        _contextBefore = _contextBefore.substring(0, _contextBefore.length - 1);
+      if (_sentencePunct.hasMatch(char) && !_isPassword && !isLatinContext) {
+        _commitPunctuation(char);
+        return;
       }
+      // Plain character (digits, symbols, password / e-mail text): finish the word as typed, then insert.
+      if (_composingWord.isNotEmpty) {
+        _finishComposingAsIs();
+      }
+      _autocorrectService.clearLastAutocorrect();
+      _lastAvroCommit = null;
+      _autoSpaceInserted = false;
+      _editSeq++;
+      _bridge.commitText(char);
+      _contextBefore += char;
       _updateSuggestions();
+      _afterCharShiftUpdate();
+      _refreshAutoShift();
+      notifyListeners();
     }
-    notifyListeners();
   }
 
-  void handleSwipeDelete() {
-    _bridge.finishComposingText();
-    _bridge.deleteWordBackward();
-    _composingWord = '';
-    _autocorrectService.clearLastAutocorrect();
+  /// Sentence punctuation: finishes the word (autocorrect applies like Gboard), swaps a
+  /// suggestion's auto-space ("word ," -> "word, "), optional auto-space after punctuation.
+  void _commitPunctuation(String char) {
+    final hadWord = _composingWord.isNotEmpty;
+    if (hadWord) {
+      _commitWordWithSeparator('', allowAutocorrect: true);
+    } else if (_autoSpaceInserted && _contextBefore.endsWith(' ') && _sentencePunct.hasMatch(char)) {
+      _autoSpaceInserted = false;
+      _editSeq++;
+      _bridge.replaceTextBeforeCursor(' ', '$char ');
+      _contextBefore = '${_contextBefore.substring(0, _contextBefore.length - 1)}$char ';
+      _afterPunctuation(char);
+      return;
+    }
+    _autoSpaceInserted = false;
+    _editSeq++;
+    final addSpace = _prefs.autoSpacePunctuation &&
+        !_isEmailOrUri &&
+        !_isPassword &&
+        _mode == KeyboardMode.letters &&
+        (char == ',' || char == '.' || char == '।' || char == '?' || char == '!') &&
+        !(char == '.' && RegExp(r'\d$').hasMatch(_contextBefore));
+    final out = addSpace ? '$char ' : char;
+    _bridge.commitText(out);
+    _contextBefore += out;
+    _afterPunctuation(char);
+  }
+
+  void _afterPunctuation(String char) {
+    _lastSpaceTapTime = null;
+    if (_isShifted && !_isCapsLock && !_shiftHeld) {
+      _isShifted = false;
+      _shiftIsAuto = false;
+      _gridRevision++;
+    }
+    _refreshAutoShift();
     _updateSuggestions();
     notifyListeners();
   }
 
-  void _handleSpace() {
-    // 1. If in Bangla Avro Phonetic mode, commit the top phonetic candidate or parsed word
-    if (_isAvroActive && _composingWord.isNotEmpty) {
-      final candidate = _candidates.isNotEmpty
-          ? _candidates.first.text
-          : _banglaPhonetic.parse(_composingWord);
-      _bridge.commitText('$candidate ');
-      _learnCommittedWord(candidate);
-      _contextBefore += '$candidate ';
-      _composingWord = '';
-      _updateSuggestions();
-      notifyListeners();
-      return;
-    }
+  // ---------------------------------------------------------------------------
+  // Backspace
+  // ---------------------------------------------------------------------------
 
-    // 2. Autocorrect on Space in English typing only (never overwrite Bangla/Indic/Arabic script words)
-    if (_langManager.currentLanguage.code.startsWith('en') &&
-        _prefs.autoCorrection &&
-        _composingWord.isNotEmpty &&
-        _candidates.isNotEmpty) {
-      final center = _candidates.firstWhere((c) => c.isAutocorrect, orElse: () => _candidates.first);
-      if (center.text != _composingWord) {
-        // Replace composing word with autocorrected word
-        for (int i = 0; i < _composingWord.length; i++) {
-          _bridge.deleteBackward();
+  void _handleBackspace() {
+    _lastGlide = null;
+    _lastSpaceTapTime = null;
+
+    // 1. Undo autocorrect right after it happened: "the " -> "teh" (Gboard)
+    final lastAuto = _autocorrectService.lastAutocorrection;
+    if (lastAuto != null && _composingWord.isEmpty) {
+      final original = lastAuto['original']!;
+      final corrected = lastAuto['corrected']!;
+      _autocorrectService.clearLastAutocorrect();
+      String? expected;
+      if (_contextBefore.endsWith('$corrected ')) {
+        expected = '$corrected ';
+      } else if (_contextBefore.endsWith(corrected)) {
+        expected = corrected;
+      } else {
+        final m = RegExp(r'[.,!?;:]$').firstMatch(_contextBefore);
+        if (m != null && _contextBefore.endsWith('$corrected${m.group(0)}')) {
+          expected = '$corrected${m.group(0)}';
         }
-        _bridge.commitText('${center.text} ');
-        _learnCommittedWord(center.text);
-        _autocorrectService.recordAutocorrect(_composingWord, center.text);
-        _contextBefore += '${center.text} ';
-        _composingWord = '';
+      }
+      if (expected != null) {
+        _editSeq++;
+        _bridge.replaceTextBeforeCursor(expected, original, compose: true);
+        _contextBefore = _contextBefore.substring(0, _contextBefore.length - expected.length);
+        _composingWord = original;
+        _composingShown = original;
+        // The user rejected the correction: remember the word so it is not corrected again.
+        _prefs.recordLearnedWord(original);
+        _prefs.recordLearnedWord(original);
         _updateSuggestions();
+        _refreshAutoShift();
         notifyListeners();
         return;
       }
     }
 
-    // Learn user's exact typed word before clearing composing buffer
-    if (_composingWord.isNotEmpty) {
-      _learnCommittedWord(_composingWord);
+    // 2. Avro: backspace right after a committed word re-opens it for editing
+    final lastAvro = _lastAvroCommit;
+    _lastAvroCommit = null;
+    if (lastAvro != null && _composingWord.isEmpty && _isAvroActive) {
+      final expected = '${lastAvro['bangla']}${lastAvro['suffix']}';
+      if (expected.isNotEmpty && _contextBefore.endsWith(expected)) {
+        _editSeq++;
+        _composingWord = lastAvro['roman']!;
+        _contextBefore = _contextBefore.substring(0, _contextBefore.length - expected.length);
+        _updateSuggestions();
+        final shown = _avroTop();
+        _composingShown = shown;
+        _bridge.replaceTextBeforeCursor(expected, shown, compose: true);
+        notifyListeners();
+        return;
+      }
     }
 
-    // 3. Double-space period/dari shortcut
+    // 3. Editing the composing word
+    if (_composingWord.isNotEmpty) {
+      _editSeq++;
+      _composingWord = _deleteLastChar(_composingWord);
+      _updateSuggestions();
+      _showComposing();
+      _refreshAutoShift();
+      notifyListeners();
+      return;
+    }
+
+    // 4. Plain delete
+    _editSeq++;
+    _autoSpaceInserted = false;
+    _bridge.deleteBackward();
+    if (_contextBefore.isNotEmpty) {
+      _contextBefore = _deleteLastChar(_contextBefore);
+    }
+    // Deleting the space after a word re-attaches that word for suggestions (Gboard)
+    if (_canComposeLatinOrScript && !_bridge.isMockMode) {
+      final m = RegExp(r"[\p{L}\p{M}']+$", unicode: true).firstMatch(_contextBefore);
+      if (m != null && m.group(0)!.length <= 32 && !m.group(0)!.startsWith("'")) {
+        _resumeComposing(m.group(0)!);
+      }
+    }
+    _refreshAutoShift();
+    _updateSuggestions();
+    _scheduleResync();
+    notifyListeners();
+  }
+
+  static String _deleteLastChar(String s) {
+    if (s.isEmpty) return s;
+    final runes = s.runes.toList();
+    runes.removeLast();
+    return String.fromCharCodes(runes);
+  }
+
+  /// One word per call (used by the backspace swipe-left gesture).
+  void handleSwipeDelete() {
+    _editSeq++;
+    _autocorrectService.clearLastAutocorrect();
+    _lastAvroCommit = null;
+    if (_composingWord.isNotEmpty) {
+      _composingWord = '';
+      _composingShown = '';
+      _bridge.setComposingText('');
+      _bridge.finishComposingText();
+    } else {
+      _bridge.deleteWordBackward();
+      final trimmed = _contextBefore.trimRight();
+      final idx = trimmed.lastIndexOf(RegExp(r'[\s.,!?]'));
+      _contextBefore = idx == -1 ? '' : trimmed.substring(0, idx + 1);
+      _scheduleResync();
+    }
+    _refreshAutoShift();
+    _updateSuggestions();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Space / Enter
+  // ---------------------------------------------------------------------------
+
+  void _handleSpace() {
+    _lastGlide = null;
     final now = DateTime.now();
+
+    if (_composingWord.isNotEmpty) {
+      _commitWordWithSeparator(' ', allowAutocorrect: true);
+      _autoSpaceInserted = false;
+      _lastSpaceTapTime = now;
+      _refreshAutoShift();
+      _updateSuggestions();
+      notifyListeners();
+      return;
+    }
+
+    // Double-space -> ". " (or "। " in Bangla), only right after a word
     if (_prefs.doubleSpacePeriod &&
+        !_isEmailOrUri &&
+        !_isPassword &&
         _lastSpaceTapTime != null &&
-        now.difference(_lastSpaceTapTime!).inMilliseconds < 450 &&
-        _contextBefore.endsWith(' ')) {
+        now.difference(_lastSpaceTapTime!).inMilliseconds < 700 &&
+        RegExp(r'[\p{L}\p{M}\p{N})"]\s$', unicode: true).hasMatch(_contextBefore) &&
+        !_contextBefore.endsWith('  ')) {
       final sentenceEnd = _langManager.currentLanguage.code.startsWith('bn') ? '। ' : '. ';
-      _bridge.deleteBackward();
-      _bridge.commitText(sentenceEnd);
+      _editSeq++;
+      _bridge.replaceTextBeforeCursor(' ', sentenceEnd);
       _contextBefore = _contextBefore.substring(0, _contextBefore.length - 1) + sentenceEnd;
       _lastSpaceTapTime = null;
-      _composingWord = '';
-      _applyAutoCapitalizationIfNeeded();
+      _autocorrectService.clearLastAutocorrect();
+      _lastAvroCommit = null;
+      _autoSpaceInserted = false;
+      _refreshAutoShift();
       _updateSuggestions();
       notifyListeners();
       return;
     }
 
     _lastSpaceTapTime = now;
+    _autocorrectService.clearLastAutocorrect();
+    _lastAvroCommit = null;
+    _autoSpaceInserted = false;
+    _editSeq++;
     _bridge.commitText(' ');
     _contextBefore += ' ';
-    _composingWord = '';
-    _applyAutoCapitalizationIfNeeded();
+    _refreshAutoShift();
     _updateSuggestions();
     notifyListeners();
   }
 
   void _handleEnter() {
+    _lastGlide = null;
+    _lastSpaceTapTime = null;
+    _autocorrectService.clearLastAutocorrect();
     if (_composingWord.isNotEmpty) {
-      if (_isAvroActive) {
-        final finalized = _candidates.isNotEmpty
-            ? _candidates.first.text
-            : _banglaPhonetic.parse(_composingWord);
-        _bridge.commitText(finalized);
-        _learnCommittedWord(finalized);
-      } else {
-        _learnCommittedWord(_composingWord);
-      }
+      // Avro commits the displayed Bangla word; other languages keep the word exactly as typed.
+      _commitWordWithSeparator('', allowAutocorrect: false);
     }
-    _composingWord = '';
-    _candidates.clear();
+    _lastAvroCommit = null;
+    _autoSpaceInserted = false;
+    _editSeq++;
+    _candidates = [];
     _bridge.performEditorAction(_actionId);
+    if (_actionId == 0 || _actionId == 1) {
+      _contextBefore += '\n';
+    }
+    _refreshAutoShift();
+    // The app may clear / change the field (chat "send"): re-read it shortly.
+    _scheduleResync();
     notifyListeners();
   }
 
+  // ---------------------------------------------------------------------------
+  // Suggestions
+  // ---------------------------------------------------------------------------
+
   void selectSuggestion(SuggestionCandidate candidate) {
     _hapticSound.onKeyFeedback();
-
-    if (_isAvroActive) {
-      _bridge.commitText('${candidate.text} ');
-      _contextBefore += '${candidate.text} ';
-    } else {
-      if (_composingWord.isNotEmpty) {
-        for (int i = 0; i < _composingWord.length; i++) {
-          _bridge.deleteBackward();
-        }
-      }
-      _bridge.commitText('${candidate.text} ');
-      _contextBefore += '${candidate.text} ';
-    }
-
-    _learnCommittedWord(candidate.text);
-    _composingWord = '';
+    _editSeq++;
     _autocorrectService.clearLastAutocorrect();
+    final text = candidate.text;
+    final isMath = RegExp(r'=\s*$').hasMatch(_contextBefore) && _composingWord.isEmpty;
+
+    if (_composingWord.isNotEmpty) {
+      if (_isAvroActive) {
+        if (!candidate.isLiteral) {
+          _banglaPhonetic.learnChoice(_composingWord, text);
+          _prefs.setLearnedAvroChoice(_composingWord, text);
+        }
+        _lastAvroCommit = {'roman': _composingWord, 'bangla': text, 'suffix': ' '};
+      } else if (candidate.isLiteral) {
+        // User explicitly kept what they typed -> treat as a valid word from now on.
+        _prefs.recordLearnedWord(text);
+      }
+      _bridge.commitText('$text ');
+      _contextBefore += '$text ';
+      _learnCommittedWord(text);
+      _composingWord = '';
+      _composingShown = '';
+    } else if (_lastGlide != null &&
+        _contextBefore.endsWith('${_lastGlide!['word']}${_lastGlide!['suffix']}')) {
+      // Swap the glided word for the chosen alternative
+      final old = '${_lastGlide!['word']}${_lastGlide!['suffix']}';
+      _bridge.replaceTextBeforeCursor(old, '$text ');
+      _contextBefore = '${_contextBefore.substring(0, _contextBefore.length - old.length)}$text ';
+      _learnCommittedWord(text);
+    } else {
+      final needsLeadingSpace = !isMath &&
+          _contextBefore.isNotEmpty &&
+          !RegExp(r'\s$').hasMatch(_contextBefore) &&
+          !RegExp(r'[\p{So}\p{Sk}]', unicode: true).hasMatch(text);
+      final out = '${needsLeadingSpace ? ' ' : ''}$text${isMath ? '' : ' '}';
+      _bridge.commitText(out);
+      _contextBefore += out;
+      _learnCommittedWord(text);
+    }
+    _lastGlide = null;
+    _autoSpaceInserted = !isMath;
+    if (_isShifted && !_isCapsLock && !_shiftHeld) {
+      _isShifted = false;
+      _shiftIsAuto = false;
+      _gridRevision++;
+    }
+    _refreshAutoShift();
     _updateSuggestions();
     notifyListeners();
   }
 
+  /// Long-press on a suggestion: forget a learned word / Avro choice.
+  void forgetSuggestion(SuggestionCandidate candidate) {
+    _prefs.forgetLearnedWord(candidate.text);
+    if (_isAvroActive && _composingWord.isNotEmpty) {
+      if (_banglaPhonetic.learnedChoice(_composingWord) == candidate.text) {
+        _banglaPhonetic.forgetChoice(_composingWord);
+        _prefs.setLearnedAvroChoice(_composingWord, null);
+      }
+    }
+    _updateSuggestions();
+    if (_composingWord.isNotEmpty) _showComposing();
+    _setKeyFeedback('Removed "${candidate.text}" from suggestions');
+  }
+
   void _updateSuggestions() {
-    if (_isPassword || !_prefs.showSuggestionsBar) {
+    if (_isPassword || (_isSensitive && !_isAvroActive)) {
       _candidates = [];
       return;
     }
-
+    if (!_prefs.showSuggestionsBar && !_isAvroActive) {
+      _candidates = [];
+      return;
+    }
     _candidates = _suggestionEngine.getSuggestions(
       composingWord: _composingWord,
       contextBefore: _contextBefore,
       languageCode: _langManager.currentLanguage.code,
       isBanglaPhonetic: _isAvroActive,
-      autocorrectEnabled: _prefs.autoCorrection,
-      nextWordEnabled: _prefs.nextWordPrediction,
+      autocorrectEnabled: _autocorrectAllowed || (_prefs.autoCorrection && !_langManager.currentLanguage.code.startsWith('en')),
+      nextWordEnabled: _prefs.nextWordPrediction && !_isSensitive,
     );
   }
 
-  // Cursor drag via spacebar
+  // ---------------------------------------------------------------------------
+  // Spacebar cursor control
+  // ---------------------------------------------------------------------------
+
   double _dragAccumulator = 0;
+  bool _cursorDragActive = false;
+
+  void beginCursorDrag() {
+    if (_cursorDragActive) return;
+    _cursorDragActive = true;
+    _finishComposingAsIs();
+    _autocorrectService.clearLastAutocorrect();
+    _lastAvroCommit = null;
+    _dragAccumulator = 0;
+  }
+
   void onSpaceDragUpdate(DragUpdateDetails details) {
+    beginCursorDrag();
     final threshold = _prefs.glideSensitivity;
     _dragAccumulator += details.delta.dx;
-    if (_dragAccumulator > threshold) {
-      _bridge.moveCursor(1);
-      _dragAccumulator = 0;
-      _hapticSound.performHaptic();
-    } else if (_dragAccumulator < -threshold) {
-      _bridge.moveCursor(-1);
-      _dragAccumulator = 0;
+    while (_dragAccumulator.abs() >= threshold) {
+      final dir = _dragAccumulator > 0 ? 1 : -1;
+      _bridge.moveCursor(dir);
+      _dragAccumulator -= dir * threshold;
       _hapticSound.performHaptic();
     }
   }
 
   void onSpaceDragEnd(DragEndDetails details) {
     _dragAccumulator = 0;
+    if (_cursorDragActive) {
+      _cursorDragActive = false;
+      _editSeq++;
+      _resyncFromEditor(tryResumeComposing: true);
+    }
   }
+
+  // ---------------------------------------------------------------------------
+  // Glide typing
+  // ---------------------------------------------------------------------------
 
   void handleGlideSwipe(List<Offset> normalizedPoints) {
     if (!_prefs.glideTypingEnabled || _mode != KeyboardMode.letters) return;
@@ -905,20 +1371,47 @@ class KeyboardEngine extends ChangeNotifier {
     );
     if (matches.isEmpty) return;
 
-    final topWord = matches.first;
-    final commitWord = (_isShifted || _isCapsLock) && topWord.isNotEmpty
-        ? topWord[0].toUpperCase() + topWord.substring(1)
-        : topWord;
-    _bridge.commitText('$commitWord ');
-    _learnCommittedWord(commitWord);
-    _contextBefore += '$commitWord ';
-    _composingWord = '';
-    if (_isShifted && !_isCapsLock) {
+    if (_composingWord.isNotEmpty) {
+      _commitWordWithSeparator(' ', allowAutocorrect: true);
+    }
+    _editSeq++;
+    final needsSpace = _contextBefore.isNotEmpty && !RegExp(r'\s$').hasMatch(_contextBefore);
+    if (needsSpace) {
+      _bridge.commitText(' ');
+      _contextBefore += ' ';
+    }
+    String fix(String w) => (_isShifted || _isCapsLock) && w.isNotEmpty
+        ? (_isCapsLock ? w.toUpperCase() : w[0].toUpperCase() + w.substring(1))
+        : w;
+    final topWord = fix(matches.first);
+    _bridge.commitText('$topWord ');
+    _learnCommittedWord(topWord);
+    _contextBefore += '$topWord ';
+    _lastGlide = {'word': topWord, 'suffix': ' '};
+    _autoSpaceInserted = true;
+    if (_isShifted && !_isCapsLock && !_shiftHeld) {
       _isShifted = false;
+      _shiftIsAuto = false;
       _gridRevision++;
     }
-    _applyAutoCapitalizationIfNeeded();
-    _candidates = matches.map((m) => SuggestionCandidate(text: m, isAutocorrect: m == topWord)).toList();
+    _refreshAutoShift();
+    _candidates = [
+      for (final m in matches) SuggestionCandidate(text: fix(m), isAutocorrect: m == matches.first),
+    ];
+    notifyListeners();
+  }
+
+  /// Text committed by panels (emoji, clipboard, voice): finish the current word first.
+  void commitExternalText(String text) {
+    _finishComposingAsIs();
+    _editSeq++;
+    _autocorrectService.clearLastAutocorrect();
+    _lastAvroCommit = null;
+    _autoSpaceInserted = false;
+    _bridge.commitText(text);
+    _contextBefore += text;
+    _refreshAutoShift();
+    _updateSuggestions();
     notifyListeners();
   }
 }

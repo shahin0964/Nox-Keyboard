@@ -1,17 +1,15 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../themes/theme_model.dart';
-import '../../data/preferences_helper.dart';
 import '../../languages/language_manager.dart';
-import '../../services/ime_platform_bridge.dart';
 import '../layouts/keyboard_layout.dart';
 import '../engine/keyboard_engine.dart';
-import '../engine/haptic_sound_service.dart';
-import 'key_preview_popup.dart';
-import 'long_press_dialog.dart';
 
+/// Purely visual key. All touch handling lives in [KeyboardTouchController]
+/// (keyboard_view.dart) so that multi-touch, rollover typing, slide-to-correct and
+/// nearest-key hit testing work across the whole keyboard like Gboard.
 class KeyboardKeyWidget extends StatefulWidget {
   final KeyboardKey keyboardKey;
   final NoxKeyboardTheme theme;
@@ -19,17 +17,21 @@ class KeyboardKeyWidget extends StatefulWidget {
   final double animValue;
   final int colIndex;
   final int rowIndex;
-  final ValueChanged<Offset>? onTapOrigin;
+  final int keyId;
+  final ValueListenable<Set<int>> pressedKeys;
+  final bool isCompact;
 
   const KeyboardKeyWidget({
     super.key,
     required this.keyboardKey,
     required this.theme,
     required this.engine,
+    required this.keyId,
+    required this.pressedKeys,
     this.animValue = 0.0,
     this.colIndex = 0,
     this.rowIndex = 0,
-    this.onTapOrigin,
+    this.isCompact = false,
   });
 
   @override
@@ -37,299 +39,37 @@ class KeyboardKeyWidget extends StatefulWidget {
 }
 
 class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
-  static _KeyboardKeyWidgetState? _pendingCharKey;
-
   bool _isPressed = false;
-  OverlayEntry? _previewEntry;
-  OverlayEntry? _alternatesEntry;
-  Timer? _longPressTimer;
-  Timer? _repeatTimer;
-  Timer? _previewDismissTimer;
-  Offset _pointerDownPosition = Offset.zero;
-  int? _activePointerId;
-  DateTime? _lastTapTime;
-  bool _hasTriggeredLongPress = false;
-  bool _hasCommittedOnRollover = false;
-  bool _hasDraggedSpace = false;
-  double _screenWidth = 360.0;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _screenWidth = MediaQuery.sizeOf(context).width;
+  void initState() {
+    super.initState();
+    _isPressed = widget.pressedKeys.value.contains(widget.keyId);
+    widget.pressedKeys.addListener(_onPressedChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant KeyboardKeyWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pressedKeys != widget.pressedKeys) {
+      oldWidget.pressedKeys.removeListener(_onPressedChanged);
+      widget.pressedKeys.addListener(_onPressedChanged);
+    }
+    _isPressed = widget.pressedKeys.value.contains(widget.keyId);
   }
 
   @override
   void dispose() {
-    if (_pendingCharKey == this) _pendingCharKey = null;
-    _longPressTimer?.cancel();
-    _repeatTimer?.cancel();
-    _previewDismissTimer?.cancel();
-    _removeOverlays();
+    widget.pressedKeys.removeListener(_onPressedChanged);
     super.dispose();
   }
 
-  void _flushPendingTap() {
-    if (_pendingCharKey == this) _pendingCharKey = null;
-    if (_hasCommittedOnRollover || _hasTriggeredLongPress) return;
-    _hasCommittedOnRollover = true;
-    _longPressTimer?.cancel();
-    _schedulePreviewDismiss();
-    final k = widget.keyboardKey;
-    if (k.action == KeyAction.character && mounted) {
-      final charToCommit = _getEffectiveChar();
-      widget.engine.onKeyPress(k.copyWith(primary: charToCommit), skipFeedback: true);
-    }
+  void _onPressedChanged() {
+    final p = widget.pressedKeys.value.contains(widget.keyId);
+    if (p != _isPressed && mounted) setState(() => _isPressed = p);
   }
 
-  void _removeOverlays() {
-    _previewEntry?.remove();
-    _previewEntry = null;
-    _alternatesEntry?.remove();
-    _alternatesEntry = null;
-  }
-
-  String _getEffectiveChar() {
-    final k = widget.keyboardKey;
-    if (k.action != KeyAction.character) return k.primary;
-    final isShifted = widget.engine.isShifted || widget.engine.isCapsLock;
-    return isShifted ? k.primary.toUpperCase() : k.primary;
-  }
-
-  void _showPreviewPopup() {
-    if (!PreferencesHelper().popupOnKeypress) return;
-    if (widget.keyboardKey.action != KeyAction.character) return;
-
-    final renderBox = context.findRenderObject() as RenderBox?;
-    if (renderBox == null || !renderBox.hasSize) return;
-
-    final offset = renderBox.localToGlobal(Offset.zero);
-    final size = renderBox.size;
-    final char = _getEffectiveChar();
-    final popupWidth = size.width + 4;
-    final clampedLeft = (offset.dx - 2).clamp(2.0, (_screenWidth - popupWidth - 2.0).clamp(2.0, _screenWidth));
-    final clampedTop = (offset.dy - 44).clamp(2.0, double.infinity);
-
-    _previewDismissTimer?.cancel();
-    _previewEntry?.remove();
-    _previewEntry = OverlayEntry(
-      builder: (context) {
-        return Positioned(
-          left: clampedLeft,
-          top: clampedTop,
-          child: KeyPreviewPopup(
-            label: char,
-            theme: widget.theme,
-            keyWidth: size.width,
-            keyHeight: size.height,
-          ),
-        );
-      },
-    );
-
-    Overlay.of(context).insert(_previewEntry!);
-  }
-
-  void _schedulePreviewDismiss() {
-    _previewDismissTimer?.cancel();
-    _previewDismissTimer = Timer(const Duration(milliseconds: 55), () {
-      _previewEntry?.remove();
-      _previewEntry = null;
-    });
-  }
-
-  void _showAlternatesPopup() {
-    final alternates = widget.keyboardKey.alternateChars;
-    if (alternates.isEmpty) return;
-
-    final renderBox = context.findRenderObject() as RenderBox?;
-    if (renderBox == null || !renderBox.hasSize) return;
-
-    final offset = renderBox.localToGlobal(Offset.zero);
-    final size = renderBox.size;
-
-    _previewDismissTimer?.cancel();
-    _previewEntry?.remove();
-    _previewEntry = null;
-
-    _alternatesEntry?.remove();
-    _hasTriggeredLongPress = true;
-
-    _alternatesEntry = OverlayEntry(
-      builder: (context) {
-        final popupWidth = alternates.length * 40.0 + 16.0;
-        double left = offset.dx + (size.width - popupWidth) / 2;
-        if (left < 10) left = 10;
-        if (left + popupWidth > _screenWidth - 10) left = _screenWidth - popupWidth - 10;
-
-        return Positioned(
-          left: left,
-          top: offset.dy - 56,
-          child: LongPressAlternatesPopup(
-            alternates: alternates,
-            theme: widget.theme,
-            onSelect: (selectedChar) {
-              _removeOverlays();
-              widget.engine.onKeyPress(
-                widget.keyboardKey.copyWith(primary: selectedChar),
-                bypassAutoKar: true,
-              );
-            },
-          ),
-        );
-      },
-    );
-
-    Overlay.of(context).insert(_alternatesEntry!);
-  }
-
-  // --- Instant Pointer Event Handlers ---
-
-  void _onPointerDown(PointerDownEvent event) {
-    if (_activePointerId != null) return;
-    final now = DateTime.now();
-    if (_lastTapTime != null && now.difference(_lastTapTime!).inMilliseconds < 25) {
-      return;
-    }
-    if (_pendingCharKey != null && _pendingCharKey != this) {
-      _pendingCharKey!._flushPendingTap();
-    }
-    _activePointerId = event.pointer;
-    _pointerDownPosition = event.position;
-    _hasTriggeredLongPress = false;
-    _hasCommittedOnRollover = false;
-    _hasDraggedSpace = false;
-    if (!_isPressed) setState(() => _isPressed = true);
-    widget.onTapOrigin?.call(event.position);
-
-    final k = widget.keyboardKey;
-    final feedbackEffect = (k.action == KeyAction.space || k.action == KeyAction.backspace || k.action == KeyAction.enter) ? 1 : 0;
-    // Instant 0ms haptic + sound on touch down before finger even lifts
-    HapticSoundService().onKeyFeedback(feedbackEffect);
-
-    if (k.action == KeyAction.character) {
-      _pendingCharKey = this;
-      _showPreviewPopup();
-      final holdCmd = widget.engine.mode == KeyboardMode.letters
-          ? widget.engine.getCommandLabelForKey(k.primary)
-          : null;
-      final holdDelay = Duration(milliseconds: PreferencesHelper().longPressDelayMs);
-      if (holdCmd != null) {
-        _longPressTimer = Timer(holdDelay, () {
-          _hasTriggeredLongPress = true;
-          _previewDismissTimer?.cancel();
-          _removeOverlays();
-          if (_isPressed && mounted) setState(() => _isPressed = false);
-          ImePlatformBridge().performHaptic(22);
-          widget.engine.triggerHoldCommand(k.primary);
-        });
-      } else if (k.alternateChars.isNotEmpty) {
-        _longPressTimer = Timer(holdDelay, () {
-          _showAlternatesPopup();
-        });
-      }
-    } else if (k.action == KeyAction.backspace) {
-      widget.engine.onKeyPress(k, skipFeedback: true);
-      _longPressTimer = Timer(const Duration(milliseconds: 360), () {
-        _repeatTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
-          widget.engine.onKeyPress(k);
-        });
-      });
-    } else if (k.action == KeyAction.space) {
-      // Long-press spacebar switches language; swipe glides cursor; tap commits space on up
-      _longPressTimer = Timer(const Duration(milliseconds: 420), () {
-        _hasTriggeredLongPress = true;
-        ImePlatformBridge().performHaptic(20);
-        LanguageManager().cycleNextLanguage();
-      });
-    } else {
-      widget.engine.onKeyPress(k, skipFeedback: true);
-    }
-  }
-
-  void _onPointerMove(PointerMoveEvent event) {
-    if (_activePointerId != event.pointer) return;
-    final distance = (event.position - _pointerDownPosition).distance;
-
-    if (distance > 16) {
-      _longPressTimer?.cancel();
-    }
-
-    // Spacebar cursor glide
-    if (widget.keyboardKey.action == KeyAction.space) {
-      final delta = event.localDelta.dx;
-      if (distance > 12) {
-        _hasDraggedSpace = true;
-      }
-      if (delta.abs() > 4) {
-        widget.engine.onSpaceDragUpdate(DragUpdateDetails(
-          globalPosition: event.position,
-          delta: Offset(delta, 0),
-          primaryDelta: delta,
-        ));
-      }
-    }
-
-    // Backspace swipe delete
-    if (widget.keyboardKey.action == KeyAction.backspace) {
-      final diffX = event.position.dx - _pointerDownPosition.dx;
-      if (diffX < -50) {
-        _repeatTimer?.cancel();
-        _longPressTimer?.cancel();
-        widget.engine.handleSwipeDelete();
-      }
-    }
-  }
-
-  void _onPointerUp(PointerUpEvent event) {
-    if (_activePointerId != event.pointer) return;
-    if (_pendingCharKey == this) _pendingCharKey = null;
-    _activePointerId = null;
-    _lastTapTime = DateTime.now();
-    _longPressTimer?.cancel();
-    _repeatTimer?.cancel();
-    _schedulePreviewDismiss();
-    if (_isPressed) setState(() => _isPressed = false);
-
-    final k = widget.keyboardKey;
-    final dragDist = (event.position - _pointerDownPosition).distance;
-
-    if (k.action == KeyAction.character) {
-      if (!_hasTriggeredLongPress && !_hasCommittedOnRollover && dragDist <= 48.0) {
-        final charToCommit = _getEffectiveChar();
-        widget.engine.onKeyPress(k.copyWith(primary: charToCommit), skipFeedback: true);
-      }
-    } else if (k.action == KeyAction.space) {
-      if (!_hasDraggedSpace && !_hasTriggeredLongPress) {
-        widget.engine.onKeyPress(k, skipFeedback: true);
-      }
-      widget.engine.onSpaceDragEnd(DragEndDetails());
-    }
-  }
-
-  void _onPointerCancel(PointerCancelEvent event) {
-    if (_activePointerId != event.pointer) return;
-    if (_pendingCharKey == this) _pendingCharKey = null;
-    _activePointerId = null;
-    _longPressTimer?.cancel();
-    _repeatTimer?.cancel();
-    _schedulePreviewDismiss();
-    if (_isPressed) setState(() => _isPressed = false);
-
-    final k = widget.keyboardKey;
-    if (k.action == KeyAction.character) {
-      final distance = (event.position - _pointerDownPosition).distance;
-      if (distance < 44 && !_hasTriggeredLongPress && !_hasCommittedOnRollover) {
-        final charToCommit = _getEffectiveChar();
-        widget.engine.onKeyPress(k.copyWith(primary: charToCommit), skipFeedback: true);
-      }
-    } else if (k.action == KeyAction.space) {
-      if (!_hasDraggedSpace && !_hasTriggeredLongPress) {
-        widget.engine.onKeyPress(k, skipFeedback: true);
-      }
-      widget.engine.onSpaceDragEnd(DragEndDetails());
-    }
-  }
+  String _getEffectiveChar() => widget.keyboardKey.primary;
 
   @override
   Widget build(BuildContext context) {
@@ -344,8 +84,8 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
 
     // Distinct key geometry per theme style
     double borderRadius;
-    if (isSpecial && shape != 'cyber_sharp' && shape != 'mechanical_3d') {
-      borderRadius = 22.0;
+    if (isEnter && shape != 'cyber_sharp' && shape != 'mechanical_3d') {
+      borderRadius = 22.0; // Gboard's rounded accent Enter key
     } else {
       switch (shape) {
         case 'pill':
@@ -466,7 +206,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
 
     // Fast, zero-jank Transform.scale instead of 35 heavy AnimatedScale + BoxShadow blurs
     Widget keyContainer = Transform.scale(
-      scale: _isPressed ? 0.92 : 1.0,
+      scale: (_isPressed && isMech3D) ? 0.96 : 1.0,
       child: Container(
         margin: EdgeInsets.only(
           left: widget.theme.keyMarginH,
@@ -515,23 +255,9 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
       ),
     );
 
-    final listener = Listener(
-      behavior: HitTestBehavior.opaque,
-      onPointerDown: _onPointerDown,
-      onPointerMove: _onPointerMove,
-      onPointerUp: _onPointerUp,
-      onPointerCancel: _onPointerCancel,
-      child: keyContainer,
-    );
-
     return Expanded(
       flex: k.flex,
-      child: k.action == KeyAction.character
-          ? Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 1.0, vertical: 0.5),
-              child: listener,
-            )
-          : listener,
+      child: RepaintBoundary(child: keyContainer),
     );
   }
 
@@ -659,7 +385,7 @@ class _KeyboardKeyWidgetState extends State<KeyboardKeyWidget> {
     final secondaryText = holdBadge ?? k.secondary;
     final hasSecondary = secondaryText != null;
     final displayChar = _getEffectiveChar();
-    final isSixRow = widget.engine.activePage.rows.length >= 6;
+    final isSixRow = widget.isCompact;
     final charFontSize = isSixRow
         ? (widget.theme.fontSize - 1.5).clamp(15.0, 20.0)
         : widget.theme.fontSize;

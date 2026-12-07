@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -33,6 +34,8 @@ import android.text.InputType
 import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
@@ -61,41 +64,47 @@ class NoxInputMethodService : InputMethodService() {
     }
 
     /**
-     * Custom FrameLayout container that enforces exact measured height for the Android IME window.
-     * Incorporates both content height (Gboard size: ~260dp) and the Android system navigation bar height (~36dp).
-     * This lifts all keys completely above the Android navigation gesture pill and keyboard switcher.
+     * Root container of the IME window.
+     *
+     * Height = keyboard content height (reported by Flutter) + the real bottom system inset.
+     * The bottom inset is read from WindowInsets, so it is:
+     *  - 0 on Android versions / devices where the IME window sits above the navigation bar
+     *  - the gesture-pill / 3-button bar height when the IME window is drawn edge-to-edge
+     *    (Android 15+ and some OEM ROMs).
+     * This removes the large empty band that a hard-coded 60dp padding produced on older phones,
+     * while still keeping keys clear of the navigation bar on new ones.
      */
     class InputViewContainer(context: Context) : FrameLayout(context) {
-        var contentHeightDp: Float = 260f
-        var navBarHeightDp: Float = 60f
+        var contentHeightDp: Float = 262f
+        var bottomInsetPx: Int = 0
+            private set
+        var onBottomInsetChanged: ((Float) -> Unit)? = null
+
+        private val density: Float get() = context.resources.displayMetrics.density
+
+        val bottomInsetDp: Float get() = bottomInsetPx / density
 
         init {
-            val detected = detectNavBarHeightDp()
-            if (detected > 60f) {
-                navBarHeightDp = detected
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+                val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                val safe = nav.coerceIn(0, (64 * density).toInt())
+                if (safe != bottomInsetPx) {
+                    bottomInsetPx = safe
+                    requestLayout()
+                    onBottomInsetChanged?.invoke(bottomInsetDp)
+                }
+                insets
             }
         }
 
-        private fun detectNavBarHeightDp(): Float {
-            val density = context.resources.displayMetrics.density
-            val resId = context.resources.getIdentifier("navigation_bar_height", "dimen", "android")
-            val px = if (resId > 0) context.resources.getDimensionPixelSize(resId) else (36 * density).toInt()
-            val dp = px / density
-            return if (dp >= 24f && dp <= 48f) dp else 36f
-        }
-
-        fun updateDimensions(contentDp: Float, navDp: Float?) {
-            contentHeightDp = contentDp
-            if (navDp != null && navDp > 0) {
-                navBarHeightDp = navDp
+        fun updateDimensions(contentDp: Float) {
+            if (contentDp > 0f && contentDp != contentHeightDp) {
+                contentHeightDp = contentDp
+                requestLayout()
             }
-            requestLayout()
         }
 
-        fun getTotalHeightPx(): Int {
-            val density = context.resources.displayMetrics.density
-            return ((contentHeightDp + navBarHeightDp) * density).toInt()
-        }
+        fun getTotalHeightPx(): Int = (contentHeightDp * density).toInt() + bottomInsetPx
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val width = MeasureSpec.getSize(widthMeasureSpec)
@@ -104,6 +113,15 @@ class NoxInputMethodService : InputMethodService() {
             super.onMeasure(widthMeasureSpec, exactHeightSpec)
             setMeasuredDimension(width, totalPx)
         }
+    }
+
+    // ---- Editor state tracking (keeps the Dart engine in sync with the real text field) ----
+    private var lastEditUptime = 0L
+    private var selStart = -1
+    private var selEnd = -1
+
+    private fun markEdit() {
+        lastEditUptime = SystemClock.uptimeMillis()
     }
 
     override fun onCreate() {
@@ -139,33 +157,71 @@ class NoxInputMethodService : InputMethodService() {
             when (call.method) {
                 "commitText" -> {
                     val text = call.argument<String>("text") ?: ""
+                    markEdit()
                     ic?.commitText(text, 1)
                     result.success(true)
                 }
                 "setComposingText" -> {
                     val text = call.argument<String>("text") ?: ""
                     val cursor = call.argument<Int>("cursor") ?: 1
+                    markEdit()
                     ic?.setComposingText(text, cursor)
                     result.success(true)
                 }
                 "finishComposingText" -> {
+                    markEdit()
                     ic?.finishComposingText()
                     result.success(true)
                 }
                 "deleteBackward" -> {
-                    val selected = ic?.getSelectedText(0)
-                    if (!selected.isNullOrEmpty()) {
-                        ic.commitText("", 1)
-                    } else {
-                        ic?.deleteSurroundingText(1, 0)
-                    }
+                    markEdit()
+                    deleteOneBackward(ic)
                     result.success(true)
                 }
+                "replaceTextBeforeCursor" -> {
+                    // Atomic "check & replace" used for autocorrect undo, double-space period,
+                    // removing the auto-inserted space before punctuation, etc.
+                    val expected = call.argument<String>("expected") ?: ""
+                    val replacement = call.argument<String>("replacement") ?: ""
+                    val compose = call.argument<Boolean>("compose") ?: false
+                    markEdit()
+                    var ok = false
+                    if (ic != null) {
+                        val before = if (expected.isEmpty()) "" else (ic.getTextBeforeCursor(expected.length, 0)?.toString() ?: "")
+                        if (before == expected) {
+                            ic.beginBatchEdit()
+                            ic.finishComposingText()
+                            if (expected.isNotEmpty()) ic.deleteSurroundingText(expected.length, 0)
+                            if (compose) ic.setComposingText(replacement, 1) else ic.commitText(replacement, 1)
+                            ic.endBatchEdit()
+                            ok = true
+                        }
+                    }
+                    result.success(ok)
+                }
+                "setComposingRegionBeforeCursor" -> {
+                    // Re-attach the composing underline to the word right before the cursor
+                    // (Gboard behaviour when the user taps back into a word).
+                    val length = call.argument<Int>("length") ?: 0
+                    val expected = call.argument<String>("expected")
+                    var ok = false
+                    if (ic != null && length > 0 && selStart >= length && selStart == selEnd) {
+                        val before = ic.getTextBeforeCursor(length, 0)?.toString()
+                        if (expected == null || before == expected) {
+                            markEdit()
+                            ok = ic.setComposingRegion(selStart - length, selStart)
+                        }
+                    }
+                    result.success(ok)
+                }
                 "deleteForward" -> {
+                    markEdit()
                     ic?.deleteSurroundingText(0, 1)
                     result.success(true)
                 }
                 "deleteWordBackward" -> {
+                    markEdit()
+                    ic?.finishComposingText()
                     val before = ic?.getTextBeforeCursor(50, 0)?.toString() ?: ""
                     if (before.isNotEmpty()) {
                         val trimmed = before.trimEnd()
@@ -183,7 +239,9 @@ class NoxInputMethodService : InputMethodService() {
                 }
                 "performEditorAction" -> {
                     val action = call.argument<Int>("action") ?: EditorInfo.IME_ACTION_UNSPECIFIED
-                    if (action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+                    markEdit()
+                    ic?.finishComposingText()
+                    if (action != EditorInfo.IME_ACTION_UNSPECIFIED && action != EditorInfo.IME_ACTION_NONE) {
                         ic?.performEditorAction(action)
                     } else {
                         sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
@@ -191,12 +249,15 @@ class NoxInputMethodService : InputMethodService() {
                     result.success(true)
                 }
                 "sendKeyEvent" -> {
+                    markEdit()
                     val keyCode = call.argument<Int>("keyCode") ?: KeyEvent.KEYCODE_ENTER
                     sendDownUpKeyEvents(keyCode)
                     result.success(true)
                 }
                 "moveCursor" -> {
                     val delta = call.argument<Int>("delta") ?: 0
+                    markEdit()
+                    ic?.finishComposingText()
                     if (delta < 0) {
                         for (i in 0 until -delta) {
                             sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -211,6 +272,7 @@ class NoxInputMethodService : InputMethodService() {
                 "setSelection" -> {
                     val start = call.argument<Int>("start") ?: 0
                     val end = call.argument<Int>("end") ?: 0
+                    markEdit()
                     ic?.setSelection(start, end)
                     result.success(true)
                 }
@@ -228,6 +290,15 @@ class NoxInputMethodService : InputMethodService() {
                     }
                     result.success(switched)
                 }
+                "showInputMethodPicker" -> {
+                    try {
+                        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                        imm.showInputMethodPicker()
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
                 "openSettings" -> {
                     requestHideSelf(0)
                     val intent = Intent(this@NoxInputMethodService, MainActivity::class.java).apply {
@@ -239,11 +310,15 @@ class NoxInputMethodService : InputMethodService() {
                 }
                 "performContextMenuAction" -> {
                     val actionId = call.argument<Int>("actionId") ?: 0
+                    markEdit()
+                    ic?.finishComposingText()
                     val ok = ic?.performContextMenuAction(actionId) ?: false
                     result.success(ok)
                 }
                 "executeKeyCommand" -> {
                     val cmd = call.argument<String>("command") ?: ""
+                    markEdit()
+                    ic?.finishComposingText()
                     val ok = executeKeyCommand(cmd, ic)
                     result.success(ok)
                 }
@@ -281,6 +356,7 @@ class NoxInputMethodService : InputMethodService() {
                 }
                 "commitImage" -> {
                     val path = call.argument<String>("path") ?: ""
+                    markEdit()
                     val status = commitImagePath(path, ic)
                     result.success(status)
                 }
@@ -356,10 +432,17 @@ class NoxInputMethodService : InputMethodService() {
                     result.success(text)
                 }
                 "updateKeyboardDimensions" -> {
-                    val contentDp = (call.argument<Double>("contentHeight") ?: 260.0).toFloat()
-                    val navDp = call.argument<Double>("navBarHeight")?.toFloat()
-                    inputContainer?.updateDimensions(contentDp, navDp)
-                    result.success(true)
+                    val contentDp = (call.argument<Double>("contentHeight") ?: 262.0).toFloat()
+                    inputContainer?.updateDimensions(contentDp)
+                    result.success(inputContainer?.bottomInsetDp?.toDouble() ?: 0.0)
+                }
+                "getBottomInset" -> {
+                    result.success(inputContainer?.bottomInsetDp?.toDouble() ?: 0.0)
+                }
+                "getCursorCapsMode" -> {
+                    val type = currentEditorInfo?.inputType ?: 0
+                    val caps = try { ic?.getCursorCapsMode(type) ?: 0 } catch (_: Exception) { 0 }
+                    result.success(caps)
                 }
                 else -> result.notImplemented()
             }
@@ -385,7 +468,11 @@ class NoxInputMethodService : InputMethodService() {
     override fun onCreateInputView(): View {
         initFlutterEngine()
         if (inputContainer == null) {
-            inputContainer = InputViewContainer(this)
+            inputContainer = InputViewContainer(this).apply {
+                onBottomInsetChanged = { dp ->
+                    channel?.invokeMethod("onInsetsChanged", hashMapOf("bottomInsetDp" to dp.toDouble()))
+                }
+            }
             val textureView = FlutterTextureView(this)
             flutterView = FlutterView(this, textureView)
             flutterView!!.attachToFlutterEngine(flutterEngine!!)
@@ -455,8 +542,31 @@ class NoxInputMethodService : InputMethodService() {
             hintLower.contains("verification code") || hintLower.contains("cvv") ||
             hintLower.contains("cvc") || hintLower.contains("card")
 
-        val beforeText = currentInputConnection?.getTextBeforeCursor(50, 0)?.toString() ?: ""
-        val navBarDp = inputContainer?.navBarHeightDp ?: 60f
+        val beforeText = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString() ?: ""
+        val afterText = currentInputConnection?.getTextAfterCursor(16, 0)?.toString() ?: ""
+        val navBarDp = inputContainer?.bottomInsetDp ?: 0f
+        selStart = info.initialSelStart
+        selEnd = info.initialSelEnd
+
+        // Resolve what the Enter key really does (Gboard / AOSP LatinIME rules):
+        //  - custom action label → its actionId
+        //  - IME_FLAG_NO_ENTER_ACTION (multi-line chat boxes etc.) → newline
+        //  - otherwise the IME_MASK_ACTION part of imeOptions (Search, Send, Go, Next, Done…)
+        val noEnterAction = (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+        val maskAction = imeOptions and EditorInfo.IME_MASK_ACTION
+        val enterAction = when {
+            info.actionLabel != null && actionId != 0 -> actionId
+            noEnterAction -> EditorInfo.IME_ACTION_UNSPECIFIED
+            maskAction == EditorInfo.IME_ACTION_NONE -> EditorInfo.IME_ACTION_UNSPECIFIED
+            else -> maskAction
+        }
+        val isMultiLine = (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        val capsFlags = inputType and (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+            InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        val noSuggestionsFlag = (inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
+        val isWebField = variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+        val isUriLike = isUri || variation == InputType.TYPE_TEXT_VARIATION_FILTER ||
+            variation == InputType.TYPE_TEXT_VARIATION_PHONETIC
         val clipboardText = try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = cm.primaryClip
@@ -472,6 +582,14 @@ class NoxInputMethodService : InputMethodService() {
             "imeOptions" to imeOptions,
             "actionId" to actionId,
             "actionLabel" to actionLabel,
+            "enterAction" to enterAction,
+            "isMultiLine" to isMultiLine,
+            "capsFlags" to capsFlags,
+            "noSuggestionsFlag" to noSuggestionsFlag,
+            "isWebField" to isWebField,
+            "isUriLike" to isUriLike,
+            "textAfterCursor" to afterText,
+            "restarting" to restarting,
             "packageName" to packageName,
             "isPassword" to isPassword,
             "isSensitive" to isSensitive,
@@ -486,6 +604,79 @@ class NoxInputMethodService : InputMethodService() {
 
         channel?.invokeMethod("onStartInput", data)
         otaManager?.checkIfDueBackground()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selStart = newSelStart
+        selEnd = newSelEnd
+        val now = SystemClock.uptimeMillis()
+        val causedByUs = now - lastEditUptime < 350L
+        val hasSelection = newSelStart != newSelEnd
+        val cursorOutsideComposing = candidatesStart >= 0 &&
+            (newSelEnd < candidatesStart || newSelEnd > candidatesEnd)
+        val fieldCleared = newSelStart == 0 && newSelEnd == 0 && candidatesStart < 0 && oldSelStart > 0
+        val external = !causedByUs || hasSelection || cursorOutsideComposing || fieldCleared
+        channel?.invokeMethod("onSelectionUpdate", hashMapOf(
+            "oldSelStart" to oldSelStart,
+            "oldSelEnd" to oldSelEnd,
+            "selStart" to newSelStart,
+            "selEnd" to newSelEnd,
+            "candidatesStart" to candidatesStart,
+            "candidatesEnd" to candidatesEnd,
+            "external" to external
+        ))
+    }
+
+    /**
+     * Deletes exactly one user-visible character before the cursor.
+     * Emoji (surrogate pairs, ZWJ sequences, skin tones, flags, keycaps) are removed whole, like Gboard.
+     * Indic/Bangla text is deleted one code point at a time so a vowel sign can be corrected separately.
+     * When the field is empty a real DEL key event is sent (needed by terminals / some web views).
+     */
+    private fun deleteOneBackward(ic: android.view.inputmethod.InputConnection?) {
+        if (ic == null) return
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) {
+            ic.commitText("", 1)
+            return
+        }
+        val before = ic.getTextBeforeCursor(32, 0)?.toString() ?: ""
+        if (before.isEmpty()) {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            return
+        }
+        val last = before[before.length - 1]
+        val looksLikeEmoji = Character.isLowSurrogate(last) || last == '\uFE0F' || last == '\u20E3' ||
+            last == '\u200D'
+        var count = 1
+        if (looksLikeEmoji) {
+            count = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    val bi = android.icu.text.BreakIterator.getCharacterInstance()
+                    bi.setText(before)
+                    val end = bi.last()
+                    val prev = bi.previous()
+                    if (prev == android.icu.text.BreakIterator.DONE) end else end - prev
+                } else {
+                    val bi = java.text.BreakIterator.getCharacterInstance()
+                    bi.setText(before)
+                    val end = bi.last()
+                    val prev = bi.previous()
+                    if (prev == java.text.BreakIterator.DONE) end else end - prev
+                }
+            } catch (_: Exception) {
+                if (Character.isLowSurrogate(last) && before.length >= 2) 2 else 1
+            }
+        }
+        ic.deleteSurroundingText(count.coerceIn(1, before.length), 0)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {

@@ -130,52 +130,61 @@ class ToolbarWidget extends StatelessWidget {
     );
   }
 
-  // Word Suggestions when user is typing
+  // Word suggestions — Gboard layout: best candidate in the middle, typed word / alternatives
+  // on the sides, thin dividers, no pills. Long-press a learned suggestion to remove it.
   Widget _buildSuggestionsRow(BuildContext context) {
-    final candidates = engine.candidates;
+    final c = engine.candidates;
+    final List<SuggestionCandidate?> slots;
+    if (c.length >= 3) {
+      slots = [c[1], c[0], c[2]];
+    } else if (c.length == 2) {
+      slots = [c[1], c[0], null];
+    } else {
+      slots = [null, c.isNotEmpty ? c[0] : null, null];
+    }
+    final divider = Container(
+      width: 1,
+      height: 18,
+      color: theme.secondaryTextColor.withOpacity(0.25),
+    );
     return Row(
-      children: List.generate(candidates.length.clamp(0, 3), (index) {
-        final c = candidates[index];
-        final isAutocorrect = c.isAutocorrect;
+      children: [
+        Expanded(child: _suggestionSlot(slots[0], isCenter: false)),
+        divider,
+        Expanded(child: _suggestionSlot(slots[1], isCenter: true)),
+        divider,
+        Expanded(child: _suggestionSlot(slots[2], isCenter: false)),
+      ],
+    );
+  }
 
-        return Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2.5),
-            child: InkWell(
-              onTap: () => engine.selectSuggestion(c),
-              borderRadius: BorderRadius.circular(18),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                decoration: BoxDecoration(
-                  color: isAutocorrect
-                      ? theme.accentColor.withOpacity(0.18)
-                      : theme.keyColor.withOpacity(theme.isDark ? 0.65 : 0.85),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: isAutocorrect
-                        ? theme.accentColor.withOpacity(0.65)
-                        : Colors.white.withOpacity(theme.isDark ? 0.08 : 0.2),
-                    width: isAutocorrect ? 1.2 : 0.8,
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    c.text,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: isAutocorrect ? theme.accentColor : theme.textColor,
-                      fontSize: 14.5,
-                      fontWeight: isAutocorrect ? FontWeight.bold : FontWeight.w500,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+  Widget _suggestionSlot(SuggestionCandidate? c, {required bool isCenter}) {
+    if (c == null) return const SizedBox.shrink();
+    final highlight = isCenter && c.isAutocorrect;
+    final label = (c.isLiteral && !isCenter && engine.composingWord.isNotEmpty && c.text.contains(RegExp(r'[a-zA-Z]')))
+        ? '"${c.text}"'
+        : c.text;
+    return InkWell(
+      onTap: () => engine.selectSuggestion(c),
+      onLongPress: c.isUserWord || (!c.isLiteral && !isCenter)
+          ? () => engine.forgetSuggestion(c)
+          : null,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: highlight ? theme.accentColor : theme.textColor,
+            fontSize: 16,
+            fontWeight: isCenter ? FontWeight.w700 : FontWeight.w400,
+            letterSpacing: 0.1,
           ),
-        );
-      }),
+        ),
+      ),
     );
   }
 

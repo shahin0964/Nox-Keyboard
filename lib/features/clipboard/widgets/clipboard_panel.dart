@@ -310,7 +310,7 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
       ),
       child: InkWell(
         onTap: () {
-          _bridge.commitText(text);
+          widget.engine.commitExternalText(text);
           widget.engine.closePanel();
         },
         borderRadius: BorderRadius.circular(10),

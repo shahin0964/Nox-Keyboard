@@ -1,59 +1,74 @@
 import 'keyboard_layout.dart';
 
+/// Gboard-style QWERTY.
+///  * Row widths: 10 keys, 9 keys indented by half a key on each side, Shift/Backspace 1.5 keys.
+///  * Number hints on the top row; long-press gives the symbol first, then accents.
+///  * Bottom row: ?123 · , · 🌐 · space · . · enter (comma long-press opens emoji).
 class EnglishLayout {
-  static KeyboardPage getPage({required bool isShifted, required bool isCapsLock}) {
-    final shift = isShifted || isCapsLock;
+  static KeyboardKey _k(String lower, bool shift, String? hint, List<String> accents) {
+    final primary = shift ? lower.toUpperCase() : lower;
+    final acc = shift ? accents.map((a) => a.toUpperCase()).toList() : accents;
+    return KeyboardKey(
+      primary: primary,
+      secondary: hint,
+      alternateChars: [if (hint != null) hint, ...acc],
+    );
+  }
+
+  static KeyboardPage getPage({required bool isShifted, required bool isCapsLock, String periodKey = '.'}) {
+    final s = isShifted || isCapsLock;
 
     return KeyboardPage(
       rows: [
-        // Row 1
         KeyboardRow(keys: [
-          KeyboardKey(primary: shift ? 'Q' : 'q', secondary: '1', alternateChars: ['1', 'q', 'Q']),
-          KeyboardKey(primary: shift ? 'W' : 'w', secondary: '2', alternateChars: ['2', 'w', 'W']),
-          KeyboardKey(primary: shift ? 'E' : 'e', secondary: '3', alternateChars: ['3', 'e', 'E', 'é', 'è', 'ê', 'ë']),
-          KeyboardKey(primary: shift ? 'R' : 'r', secondary: '4', alternateChars: ['4', 'r', 'R']),
-          KeyboardKey(primary: shift ? 'T' : 't', secondary: '5', alternateChars: ['5', 't', 'T']),
-          KeyboardKey(primary: shift ? 'Y' : 'y', secondary: '6', alternateChars: ['6', 'y', 'Y']),
-          KeyboardKey(primary: shift ? 'U' : 'u', secondary: '7', alternateChars: ['7', 'u', 'U', 'ú', 'ù', 'û', 'ü']),
-          KeyboardKey(primary: shift ? 'I' : 'i', secondary: '8', alternateChars: ['8', 'i', 'I', 'í', 'ì', 'î', 'ï']),
-          KeyboardKey(primary: shift ? 'O' : 'o', secondary: '9', alternateChars: ['9', 'o', 'O', 'ó', 'ò', 'ô', 'ö', 'õ']),
-          KeyboardKey(primary: shift ? 'P' : 'p', secondary: '0', alternateChars: ['0', 'p', 'P']),
+          _k('q', s, '1', const []),
+          _k('w', s, '2', const []),
+          _k('e', s, '3', const ['é', 'è', 'ê', 'ë', 'ē']),
+          _k('r', s, '4', const []),
+          _k('t', s, '5', const ['þ']),
+          _k('y', s, '6', const ['ý', 'ÿ']),
+          _k('u', s, '7', const ['ú', 'ù', 'û', 'ü', 'ū']),
+          _k('i', s, '8', const ['í', 'ì', 'î', 'ï', 'ī']),
+          _k('o', s, '9', const ['ó', 'ò', 'ô', 'ö', 'õ', 'ø', 'œ']),
+          _k('p', s, '0', const []),
         ]),
-
-        // Row 2
-        KeyboardRow(keys: [
-          KeyboardKey(primary: shift ? 'A' : 'a', secondary: '@', alternateChars: ['@', 'a', 'A', 'á', 'à', 'â', 'ä', 'ã', 'å']),
-          KeyboardKey(primary: shift ? 'S' : 's', secondary: '#', alternateChars: ['#', 's', 'S', 'ß', 'š']),
-          KeyboardKey(primary: shift ? 'D' : 'd', secondary: '\$', alternateChars: ['\$', 'd', 'D']),
-          KeyboardKey(primary: shift ? 'F' : 'f', secondary: '_', alternateChars: ['_', 'f', 'F']),
-          KeyboardKey(primary: shift ? 'G' : 'g', secondary: '&', alternateChars: ['&', 'g', 'G']),
-          KeyboardKey(primary: shift ? 'H' : 'h', secondary: '-', alternateChars: ['-', 'h', 'H']),
-          KeyboardKey(primary: shift ? 'J' : 'j', secondary: '+', alternateChars: ['+', 'j', 'J']),
-          KeyboardKey(primary: shift ? 'K' : 'k', secondary: '(', alternateChars: ['(', 'k', 'K']),
-          KeyboardKey(primary: shift ? 'L' : 'l', secondary: ')', alternateChars: [')', 'l', 'L']),
+        KeyboardRow(insetFlex: 5, keys: [
+          _k('a', s, '@', const ['á', 'à', 'â', 'ä', 'ã', 'å', 'æ']),
+          _k('s', s, '#', const ['ß', 'š', 'ś']),
+          _k('d', s, '\$', const ['ð']),
+          _k('f', s, '_', const []),
+          _k('g', s, '&', const []),
+          _k('h', s, '-', const []),
+          _k('j', s, '+', const []),
+          _k('k', s, '(', const []),
+          _k('l', s, ')', const ['ł']),
         ]),
-
-        // Row 3
         KeyboardRow(keys: [
-          KeyboardKey(primary: 'SHIFT', action: KeyAction.shift, flex: 14),
-          KeyboardKey(primary: shift ? 'Z' : 'z', secondary: '%', alternateChars: ['%', 'z', 'Z', 'ž']),
-          KeyboardKey(primary: shift ? 'X' : 'x', secondary: '*', alternateChars: ['*', 'x', 'X']),
-          KeyboardKey(primary: shift ? 'C' : 'c', secondary: '"', alternateChars: ['"', 'c', 'C', 'ç']),
-          KeyboardKey(primary: shift ? 'V' : 'v', secondary: "'", alternateChars: ["'", 'v', 'V']),
-          KeyboardKey(primary: shift ? 'B' : 'b', secondary: ':', alternateChars: [':', 'b', 'B']),
-          KeyboardKey(primary: shift ? 'N' : 'n', secondary: ';', alternateChars: [';', 'n', 'N', 'ñ']),
-          KeyboardKey(primary: shift ? 'M' : 'm', secondary: '!', alternateChars: ['!', 'm', 'M']),
-          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 14),
+          const KeyboardKey(primary: 'SHIFT', action: KeyAction.shift, flex: 15),
+          _k('z', s, '*', const ['ž', 'ź', 'ż']),
+          _k('x', s, '"', const []),
+          _k('c', s, "'", const ['ç', 'ć', 'č']),
+          _k('v', s, ':', const []),
+          _k('b', s, ';', const []),
+          _k('n', s, '!', const ['ñ', 'ń']),
+          _k('m', s, '?', const []),
+          const KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 15),
         ]),
-
-        // Row 4
         KeyboardRow(keys: [
-          KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 14),
-          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
-          KeyboardKey(primary: ',', flex: 10),
-          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 44),
-          KeyboardKey(primary: '.', flex: 10),
-          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 16),
+          const KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 15),
+          const KeyboardKey(primary: ',', flex: 10),
+          const KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          const KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 40),
+          KeyboardKey(
+            primary: periodKey,
+            flex: 10,
+            alternateChars: [
+              if (periodKey != '.') '.',
+              '?', '!', ',', "'", '"', ':', ';', '-', '/', '@', '&', '%', '#', '(', ')',
+              if (periodKey == '.') '।',
+            ],
+          ),
+          const KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 15),
         ]),
       ],
     );

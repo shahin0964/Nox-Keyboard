@@ -32,6 +32,15 @@ A fast, offline-first Android System Keyboard with smart Bangla Avro Phonetic ty
 - **Password & Sensitive Field Protection**: Automatically disables learning, suggestions, and clipboard capture in password, OTP, and card fields.
 - **Incognito Mode**: One-tap incognito toggle pauses all word learning and clipboard capture.
 
+## 🆕 v1.1.0 — Gboard-grade typing overhaul
+
+- **Real Avro Phonetic**: faithful Dart port of the official OmicronLab Avro rule set (`lib/keyboard/engine/avro_phonetic_data.dart`, MPL-1.1). The word shown while typing is exactly the word committed on space; picked suggestions are remembered per spelling; backspace after a word re-opens it for editing.
+- **Gboard-style autocorrect**: valid words are never changed; only real typos (keyboard-neighbour, swapped, missing/double letters) are fixed, ranked by key geometry + word frequency. Backspace right after a correction undoes it and remembers your word. Slang/names are left alone.
+- **Suggestion strip**: best word in the middle, your typed word on the left, alternatives on the right; long-press to remove a learned word. Current word is underlined (composing) like Gboard, and suggestions follow the cursor when you tap back into a word.
+- **Multi-touch engine**: one touch controller for the whole keyboard — fast two-thumb rollover, no dead zones between keys, slide-to-correct, long-press alternates chosen by sliding, `?123` slide-to-symbol, shift-hold chording, accelerating backspace, swipe-left word delete, spacebar cursor.
+- **Gboard layout**: half-key indented middle row, 1.5× Shift/Backspace, bottom row `?123 , 🌐 space . ⏎`, `@`/`/` key in e-mail/URL fields, number pad in number fields, correct Enter action (Search/Send/Go/Next/Done/newline).
+- **All Android versions**: keyboard height uses the real navigation-bar inset from WindowInsets (no empty band on older phones, no overlap on Android 15+ edge-to-edge); emoji are deleted whole.
+
 ---
 
 ## 📸 Screenshots

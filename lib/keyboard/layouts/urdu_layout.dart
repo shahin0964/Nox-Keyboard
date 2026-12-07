@@ -35,7 +35,7 @@ class UrduLayout {
 
         // Row 3
         KeyboardRow(keys: [
-          KeyboardKey(primary: 'SHIFT', action: KeyAction.shift, flex: 14),
+          KeyboardKey(primary: 'SHIFT', action: KeyAction.shift, flex: 15),
           KeyboardKey(primary: shift ? 'ذ' : 'ز', alternateChars: ['ز', 'ژ']),
           KeyboardKey(primary: shift ? 'ڑ' : 'خ', alternateChars: ['خ']),
           KeyboardKey(primary: shift ? 'ٹ' : 'چ', alternateChars: ['چ']),
@@ -43,17 +43,17 @@ class UrduLayout {
           KeyboardKey(primary: shift ? 'ں' : 'ب', alternateChars: ['ب', 'بھ']),
           KeyboardKey(primary: shift ? 'ن' : 'ن', alternateChars: ['ن', 'ں']),
           KeyboardKey(primary: shift ? 'م' : 'م', alternateChars: ['م']),
-          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 14),
+          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 15),
         ]),
 
         // Row 4
         KeyboardRow(keys: [
-          KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 14),
-          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 15),
           KeyboardKey(primary: '،', flex: 10),
-          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 44),
+          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 40),
           KeyboardKey(primary: '۔', flex: 10),
-          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 16),
+          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 15),
         ]),
       ],
     );

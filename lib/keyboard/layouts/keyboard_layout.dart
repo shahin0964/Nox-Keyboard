@@ -45,7 +45,13 @@ class KeyboardKey {
 
 class KeyboardRow {
   final List<KeyboardKey> keys;
-  const KeyboardRow({required this.keys});
+
+  /// Empty space (in flex units) on BOTH sides of the row — Gboard indents the
+  /// middle letter row by half a key. Touches inside the indent go to the nearest key.
+  final int insetFlex;
+  const KeyboardRow({required this.keys, this.insetFlex = 0});
+
+  int get totalFlex => keys.fold<int>(0, (sum, k) => sum + k.flex) + insetFlex * 2;
 }
 
 class KeyboardPage {

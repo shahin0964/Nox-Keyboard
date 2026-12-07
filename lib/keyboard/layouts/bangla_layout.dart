@@ -8,7 +8,8 @@ class BanglaLayout {
     required bool isCapsLock,
   }) {
     if (isPhonetic) {
-      return EnglishLayout.getPage(isShifted: isShifted, isCapsLock: isCapsLock);
+      // Avro phonetic uses QWERTY with the Bangla dari (।) next to the space bar.
+      return EnglishLayout.getPage(isShifted: isShifted, isCapsLock: isCapsLock, periodKey: '।');
     }
 
     // Google Keyboard (Gboard) style Complete Bangla Alphabetical Layout
@@ -89,12 +90,12 @@ class BanglaLayout {
 
         // Row 6: Exact same fixed 🌐 slot (index 1) & flex ratios as every other layout
         KeyboardRow(keys: [
-          KeyboardKey(primary: '?১২৩', action: KeyAction.switchSymbols, flex: 14),
-          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: '?১২৩', action: KeyAction.switchSymbols, flex: 15),
           KeyboardKey(primary: ',', alternateChars: [',', 'ং', 'ঃ', 'ঁ'], flex: 10),
-          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 44),
+          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 40),
           KeyboardKey(primary: '।', secondary: '.', alternateChars: ['।', '.', ',', '?', '!'], flex: 10),
-          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 16),
+          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 15),
         ]),
       ],
     );

@@ -1,4 +1,5 @@
 import '../suggestions/dictionary_service.dart';
+import 'avro_phonetic_data.dart';
 
 class BanglaPhoneticEngine {
   static final BanglaPhoneticEngine _instance = BanglaPhoneticEngine._internal();
@@ -282,89 +283,215 @@ class BanglaPhoneticEngine {
     'sorbo': 'সর্ব',
   };
 
-  // Check direct dictionary match
+  // Check direct Banglish shorthand match (kmn, vlo, ami …)
   String? getExactWord(String roman) {
     return _dictionary[roman.toLowerCase()];
   }
 
-  // Get smart phonetic candidates backed by 18,000+ Bangla dictionary words
+  // ---------------------------------------------------------------------------
+  // Learned choices: when the user picks a word from the suggestion strip for a
+  // given roman spelling, that word becomes the first choice next time (Gboard
+  // behaviour). Stored by KeyboardEngine via PreferencesHelper.
+  // ---------------------------------------------------------------------------
+  final Map<String, String> _learnedChoices = {};
+
+  void loadLearnedChoices(Map<String, String> map) {
+    _learnedChoices
+      ..clear()
+      ..addAll(map);
+  }
+
+  void learnChoice(String roman, String bangla) {
+    final key = roman.toLowerCase();
+    if (key.isEmpty || bangla.isEmpty) return;
+    _learnedChoices[key] = bangla;
+  }
+
+  void forgetChoice(String roman) {
+    _learnedChoices.remove(roman.toLowerCase());
+  }
+
+  String? learnedChoice(String roman) => _learnedChoices[roman.toLowerCase()];
+
+  /// The word shown while composing AND committed on space.
+  /// Both always come from here, so what the user sees is exactly what gets typed.
+  String getTopCandidate(String roman) {
+    final list = getPhoneticSuggestions(roman, limit: 1);
+    return list.isNotEmpty ? list.first : parse(roman);
+  }
+
+  /// Normalises spelling ambiguities that Banglish cannot express
+  /// (ি/ী, ু/ূ, শ/ষ/স, ণ/ন, final ো, hasanta …) so we can tell when a dictionary
+  /// word is "the same word" as the Avro transliteration.
+  static String _norm(String w) {
+    final sb = StringBuffer();
+    for (int i = 0; i < w.length; i++) {
+      var c = w[i];
+      switch (c) {
+        case 'ী':
+          c = 'ি';
+          break;
+        case 'ূ':
+          c = 'ু';
+          break;
+        case 'ঈ':
+          c = 'ই';
+          break;
+        case 'ঊ':
+          c = 'উ';
+          break;
+        case 'শ':
+        case 'ষ':
+          c = 'স';
+          break;
+        case 'ণ':
+          c = 'ন';
+          break;
+        case 'য':
+          c = 'জ';
+          break;
+        case 'ৎ':
+          c = 'ত';
+          break;
+        case '্':
+        case 'ো':
+        case 'ঁ':
+          c = '';
+          break;
+      }
+      sb.write(c);
+    }
+    return sb.toString();
+  }
+
+  // Get smart phonetic candidates backed by the 18,000+ word Bangla dictionary.
+  // Index 0 is the best guess (Gboard-style), the raw Avro transliteration is
+  // always present so names and new words can still be typed exactly.
   List<String> getPhoneticSuggestions(String roman, {int limit = 5}) {
     if (roman.isEmpty) return [];
     final clean = roman.toLowerCase();
     final List<String> results = [];
+    void add(String? w) {
+      if (w == null || w.isEmpty || results.contains(w)) return;
+      results.add(w);
+    }
+
     final dict = DictionaryService();
+    final avro = parse(roman);
+    final avroInDict = dict.containsExact(avro, 'bn_BD');
 
-    // 1. Exact high-frequency Banglish match
-    if (_dictionary.containsKey(clean)) {
-      results.add(_dictionary[clean]!);
-    }
+    // Tier A — confident first choices
+    add(_learnedChoices[clean]);
+    add(_dictionary[clean]);
+    if (avroInDict) add(avro);
 
-    // 2. Always keep direct phonetic transliteration at index 0 so names & custom words are never overwritten
-    final transliterated = parse(roman);
-    if (transliterated.isNotEmpty && !results.contains(transliterated)) {
-      results.add(transliterated);
-    }
-
-    // 2b. Smart Bangla inflection/suffix composition (e.g. dhakar -> ঢাকার, desher -> দেশের)
-    if (clean.length >= 4 &&
-        !_dictionary.containsKey(clean) &&
-        !dict.containsExact(transliterated, 'bn_BD')) {
-      final inflected = _tryInflectedBangla(clean, dict);
-      if (inflected != null && !results.contains(inflected)) {
-        results.add(inflected);
-      }
-    }
-
-    // 3. Phonetic variants checked against bn_bd.txt (for suggestion bar)
-    final variants = _generatePhoneticVariants(transliterated);
+    // Dictionary words that are spelling-equivalent to the Avro output
+    final variants = _generatePhoneticVariants(avro);
     final List<MapEntry<String, int>> rankedDictHits = [];
-
     for (final v in variants) {
-      if (v.isEmpty) continue;
+      if (v.isEmpty || v == avro) continue;
       if (dict.containsExact(v, 'bn_BD')) {
         rankedDictHits.add(MapEntry(v, dict.getWordRank(v, 'bn_BD')));
       }
     }
     rankedDictHits.sort((a, b) => a.value.compareTo(b.value));
 
+    final skeletonHits = clean.length >= 2
+        ? dict.searchBnPhonetic(clean, avro, limit: 6)
+        : const <String>[];
+
+    final avroNorm = _norm(avro);
+    String? strong;
+    for (final w in [...rankedDictHits.map((e) => e.key), ...skeletonHits]) {
+      // Only common words may replace the literal Avro output (keeps names intact).
+      if (_norm(w) == avroNorm && dict.getWordRank(w, 'bn_BD') < 4000) {
+        strong = w;
+        break;
+      }
+    }
+    // A high-frequency word with identical consonant skeleton & vowel pattern
+    if (strong == null && skeletonHits.isNotEmpty && clean.length >= 3) {
+      final first = skeletonHits.first;
+      if (dict.getWordRank(first, 'bn_BD') < 3000 &&
+          DictionaryService.banglaToPhoneticSkeleton(first) ==
+              DictionaryService.romanToPhoneticSkeleton(clean) &&
+          _vowelShape(first) == _vowelShape(avro)) {
+        strong = first;
+      }
+    }
+    if (results.isEmpty) add(strong);
+
+    // Inflected forms (dhakar -> ঢাকার, desher -> দেশের)
+    if (results.isEmpty && clean.length >= 4) {
+      add(_tryInflectedBangla(clean, dict));
+    }
+
+    // Exact Avro output is always available (first when nothing better is known)
+    add(avro);
+    add(strong);
+
     for (final hit in rankedDictHits) {
-      if (!results.contains(hit.key)) {
-        results.add(hit.key);
-        if (results.length >= limit) return results.take(limit).toList();
-      }
+      add(hit.key);
     }
-
-    // 4. Reverse-phonetic O(1) lookup across all 18,000+ Bangla words (for suggestion bar)
-    if (clean.length >= 2) {
-      final skeletonHits = dict.searchBnPhonetic(clean, transliterated, limit: limit);
-      for (final sh in skeletonHits) {
-        if (!results.contains(sh)) {
-          results.add(sh);
-          if (results.length >= limit) return results.take(limit).toList();
-        }
-      }
+    for (final sh in skeletonHits) {
+      add(sh);
     }
+    if (results.length < limit) add(_tryInflectedBangla(clean, dict));
 
-    // 5. Prefix matches in Banglish dictionary (suggestions only)
-    for (final entry in _dictionary.entries) {
-      if (results.length >= limit) break;
-      if (entry.key.startsWith(clean) && !results.contains(entry.value)) {
-        results.add(entry.value);
-      }
-    }
-
-    // 6. Prefix completions in full 18k Bangla dictionary (suggestions only)
-    if (results.length < limit && transliterated.isNotEmpty && clean.length >= 2) {
-      final bnPrefixes = dict.searchPrefix(transliterated, 'bn_BD', limit: limit);
-      for (final bp in bnPrefixes) {
+    // Banglish shorthand prefix completions
+    if (results.length < limit) {
+      for (final entry in _dictionary.entries) {
         if (results.length >= limit) break;
-        if (!results.contains(bp)) {
-          results.add(bp);
-        }
+        if (entry.key.length > clean.length && entry.key.startsWith(clean)) add(entry.value);
+      }
+    }
+
+    // Prefix completions from the full Bangla dictionary
+    if (results.length < limit && avro.isNotEmpty && clean.length >= 2) {
+      for (final bp in dict.searchPrefix(avro, 'bn_BD', limit: limit)) {
+        if (results.length >= limit) break;
+        add(bp);
       }
     }
 
     return results.take(limit).toList();
+  }
+
+  static String _vowelShape(String s) {
+    final sb = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      switch (s[i]) {
+        case 'আ':
+        case 'া':
+          sb.write('a');
+          break;
+        case 'ই':
+        case 'ঈ':
+        case 'ি':
+        case 'ী':
+          sb.write('i');
+          break;
+        case 'উ':
+        case 'ঊ':
+        case 'ু':
+        case 'ূ':
+          sb.write('u');
+          break;
+        case 'এ':
+        case 'ে':
+          sb.write('e');
+          break;
+        case 'ৈ':
+        case 'ঐ':
+          sb.write('y');
+          break;
+        case 'ৌ':
+        case 'ঔ':
+          sb.write('w');
+          break;
+      }
+    }
+    return sb.toString();
   }
 
   String? _tryInflectedBangla(String clean, DictionaryService dict) {
@@ -414,6 +541,13 @@ class BanglaPhoneticEngine {
     if (base.isEmpty) return const [];
     final Set<String> out = {base};
 
+    // Avro leaves the final inherent vowel implicit (bhalo -> ভাল); Bangla words often
+    // spell it with ো (ভালো, কালো) — offer that variant too.
+    final lastCh = base[base.length - 1];
+    if (RegExp(r'[\u0995-\u09B9\u09DC-\u09DF]').hasMatch(lastCh)) {
+      out.add('${base}ো');
+    }
+
     // Strip inherent 'ো' kar (e.g. কোতো -> কত, বোরো -> বর)
     if (base.contains('ো')) {
       out.add(base.replaceAll('ো', ''));
@@ -452,271 +586,116 @@ class BanglaPhoneticEngine {
     return out.toList();
   }
 
-  // Full rule-based phonetic parser
+  // ---------------------------------------------------------------------------
+  // Avro Phonetic transliteration — faithful port of the official OmicronLab
+  // rule engine (jsAvroPhonetic). Data lives in avro_phonetic_data.dart.
+  // Examples: ami→আমি, kemon→কেমন, amar sOnar bangla→আমার সোনার বাংলা,
+  // rri→ঋ, k``→ক্‌ (Avro rules: o after consonant = inherent vowel, O = ো, etc.)
+  // ---------------------------------------------------------------------------
+  final Map<String, String> _parseCache = {};
+
   String parse(String input) {
     if (input.isEmpty) return '';
-    final exact = _dictionary[input.toLowerCase()];
-    if (exact != null) return exact;
-
-    final StringBuffer buffer = StringBuffer();
-    int i = 0;
-    final int len = input.length;
-
-    while (i < len) {
-      bool matched = false;
-
-      // 4-letter patterns
-      if (i + 4 <= len) {
-        final sub = input.substring(i, i + 4).toLowerCase();
-        if (_fourLetterMap.containsKey(sub)) {
-          buffer.write(_fourLetterMap[sub]);
-          i += 4;
-          continue;
-        }
-      }
-
-      // 3-letter patterns
-      if (i + 3 <= len) {
-        final sub = input.substring(i, i + 3).toLowerCase();
-        if (_threeLetterMap.containsKey(sub)) {
-          buffer.write(_threeLetterMap[sub]);
-          i += 3;
-          continue;
-        }
-      }
-
-      // 2-letter patterns
-      if (i + 2 <= len) {
-        final sub = input.substring(i, i + 2).toLowerCase();
-        if (_twoLetterMap.containsKey(sub)) {
-          buffer.write(_twoLetterMap[sub]);
-          i += 2;
-          continue;
-        }
-      }
-
-      // Single letter
-      final char = input[i];
-      final lower = char.toLowerCase();
-      final isUpper = char != lower;
-
-      if (lower == 'y' && i > 0 && _isVowel(input[i - 1].toLowerCase())) {
-        buffer.write('য়');
-      } else if (char == 'o' && (i == 0 || _isVowel(input[i - 1].toLowerCase()))) {
-        buffer.write(i == 0 ? 'অ' : 'ও');
-      } else if (isUpper && _upperSingleMap.containsKey(char)) {
-        buffer.write(_upperSingleMap[char]);
-      } else if (_singleMap.containsKey(lower)) {
-        buffer.write(_singleMap[lower]);
-      } else {
-        buffer.write(char);
-      }
-      i++;
-    }
-
-    return _postProcess(buffer.toString());
+    final cached = _parseCache[input];
+    if (cached != null) return cached;
+    final out = _avroParse(input);
+    if (_parseCache.length > 400) _parseCache.clear();
+    _parseCache[input] = out;
+    return out;
   }
 
-  static const Map<String, String> _fourLetterMap = {
-    'shch': 'শ্ছ',
-    'kkhy': 'ক্ষ্য',
-    'shth': 'ষ্ঠ',
-    'shhn': 'ষ্ণ',
-  };
+  static bool _isVowel(String c) => AvroData.vowel.contains(c.toLowerCase());
+  static bool _isConsonant(String c) => AvroData.consonant.contains(c.toLowerCase());
+  static bool _isPunctuation(String c) => !(_isVowel(c) || _isConsonant(c));
 
-  static bool _isVowel(String c) {
-    return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u';
-  }
-
-  static const Map<String, String> _threeLetterMap = {
-    'chh': 'ছ',
-    'ngg': 'ঙ্গ',
-    'shw': 'শ্ব',
-    'shy': 'শ্য',
-    'khy': 'খ্য',
-    'kkh': 'ক্ষ',
-    'kkt': 'ক্ত',
-    'gdh': 'গ্ধ',
-    'ngh': 'ঙ্ঘ',
-    'cch': 'চ্ছ',
-    'jjh': 'জ্ঝ',
-    'tth': 'ত্থ',
-    'ddh': 'দ্ধ',
-    'ndh': 'ন্ধ',
-    'mbh': 'ম্ভ',
-    'shc': 'শ্চ',
-    'shn': 'শ্ন',
-    'shm': 'শ্ম',
-    'shl': 'শ্ল',
-    'shk': 'ষ্ক',
-    'sht': 'ষ্ট',
-    'shp': 'ষ্প',
-    'sph': 'স্ফ',
-    'sth': 'স্থ',
-    'skh': 'স্খ',
-    'shh': 'ষ',
-    'rri': 'ঋ',
-    'kri': 'কৃ',
-    'pri': 'পৃ',
-    'mri': 'মৃ',
-    'rth': 'র্থ',
-    'rdh': 'র্ধ',
-    'rbh': 'র্ভ',
-    'rkh': 'র্খ',
-    'rgh': 'র্ঘ',
-    'rch': 'র্চ',
-    'rjh': 'র্ঝ',
-    'rsh': 'র্শ',
-  };
-
-  static const Map<String, String> _twoLetterMap = {
-    'kh': 'খ',
-    'gh': 'ঘ',
-    'ng': 'ঙ',
-    'ch': 'চ',
-    'jh': 'ঝ',
-    'th': 'থ',
-    'dh': 'ধ',
-    'ph': 'ফ',
-    'bh': 'ভ',
-    'sh': 'শ',
-    'aa': 'া',
-    'ee': 'ী',
-    'oo': 'ূ',
-    'oi': 'ৈ',
-    'ou': 'ৌ',
-    'ai': 'াই',
-    'au': 'াউ',
-    'kk': 'ক্ক',
-    'gg': 'জ্ঞ',
-    'cc': 'চ্চ',
-    'jj': 'জ্জ',
-    'tt': 'ত্ত',
-    'dd': 'দ্দ',
-    'nn': 'ন্ন',
-    'pp': 'প্প',
-    'bb': 'ব্ব',
-    'mm': 'ম্ম',
-    'll': 'ল্ল',
-    'ss': 'স্স',
-    'tr': 'ত্র',
-    'pr': 'প্র',
-    'kr': 'ক্র',
-    'gr': 'গ্র',
-    'br': 'ব্র',
-    'dr': 'দ্র',
-    'ky': 'ক্য',
-    'py': 'প্য',
-    'by': 'ব্য',
-    'my': 'ম্য',
-    'sy': 'স্য',
-    'ty': 'ত্য',
-    'dy': 'দ্য',
-    'ly': 'ল্য',
-    'nt': 'ন্ত',
-    'nd': 'ন্দ',
-    'mp': 'ম্প',
-    'mb': 'ম্ব',
-    'nk': 'ঙ্ক',
-    'st': 'স্ত',
-    'sk': 'স্ক',
-    'sp': 'স্প',
-    'kt': 'ক্ত',
-    'pt': 'প্ত',
-    'bd': 'ব্দ',
-    'sn': 'স্ন',
-    'sm': 'স্ম',
-    'sw': 'স্ব',
-    'tw': 'ত্ব',
-    'dw': 'দ্ব',
-    'hw': 'হ্ব',
-    'gy': 'গ্য',
-    'ny': 'ন্য',
-    'ry': 'র্য',
-    'hy': 'হ্য',
-    'jy': 'জ্য',
-    'rk': 'র্ক',
-    'rg': 'র্গ',
-    'rj': 'র্জ',
-    'rt': 'র্ত',
-    'rd': 'র্দ',
-    'rn': 'র্ণ',
-    'rp': 'র্প',
-    'rb': 'র্ব',
-    'rm': 'র্ম',
-    'rs': 'র্স',
-  };
-
-  static const Map<String, String> _upperSingleMap = {
-    'T': 'ট',
-    'D': 'ড',
-    'N': 'ণ',
-    'S': 'ষ',
-    'R': 'ড়',
-    'Y': 'য়',
-  };
-
-  static const Map<String, String> _singleMap = {
-    'a': 'া',
-    'b': 'ব',
-    'c': 'চ',
-    'd': 'দ',
-    'e': 'ে',
-    'f': 'ফ',
-    'g': 'গ',
-    'h': 'হ',
-    'i': 'ি',
-    'j': 'জ',
-    'k': 'ক',
-    'l': 'ল',
-    'm': 'ম',
-    'n': 'ন',
-    'o': 'ো',
-    'p': 'প',
-    'q': 'ক',
-    'r': 'র',
-    's': 'স',
-    't': 'ত',
-    'u': 'ু',
-    'v': 'ভ',
-    'w': 'ও',
-    'x': 'ক্স',
-    'y': 'ই',
-    'z': 'য',
-  };
-
-  String _postProcess(String str) {
-    if (str.isEmpty) return str;
-    const Map<String, String> karToFullVowel = {
-      'া': 'আ',
-      'ি': 'ই',
-      'ী': 'ঈ',
-      'ু': 'উ',
-      'ূ': 'ঊ',
-      'ৃ': 'ঋ',
-      'ে': 'এ',
-      'ৈ': 'ঐ',
-      'ো': 'ও',
-      'ৌ': 'ঔ',
-    };
-    const Set<String> fullVowels = {
-      'অ', 'আ', 'ই', 'ঈ', 'উ', 'ঊ', 'ঋ', 'এ', 'ঐ', 'ও', 'ঔ',
-    };
-
+  static String _fixString(String input) {
     final sb = StringBuffer();
-    String prev = '';
-    for (int i = 0; i < str.length; i++) {
-      final ch = str[i];
-      if (karToFullVowel.containsKey(ch) &&
-          (i == 0 || karToFullVowel.containsKey(prev) || fullVowels.contains(prev))) {
-        final full = karToFullVowel[ch]!;
-        sb.write(full);
-        prev = full;
-      } else {
-        sb.write(ch);
-        prev = ch;
-      }
+    for (int i = 0; i < input.length; i++) {
+      final c = input[i];
+      sb.write(AvroData.caseSensitive.contains(c.toLowerCase()) ? c : c.toLowerCase());
     }
     return sb.toString();
+  }
+
+  static bool _isExact(String needle, String hay, int start, int end, bool not) {
+    final hit = start >= 0 && end < hay.length && hay.substring(start, end) == needle;
+    return hit != not;
+  }
+
+  static String _avroParse(String input) {
+    final fixed = _fixString(input);
+    final out = StringBuffer();
+    final len = fixed.length;
+    for (int cur = 0; cur < len; cur++) {
+      final start = cur;
+      bool matched = false;
+      for (final pattern in AvroData.patterns) {
+        final end = cur + pattern.find.length;
+        if (end > len || fixed.substring(start, end) != pattern.find) continue;
+        final prev = start - 1;
+        for (final rule in pattern.rules) {
+          bool replace = true;
+          for (final m in rule.matches) {
+            final chk = m.type == 'suffix' ? end : prev;
+            bool ok;
+            switch (m.scope) {
+              case 'punctuation':
+                ok = (chk < 0 && m.type == 'prefix') ||
+                    (chk >= len && m.type == 'suffix') ||
+                    (chk >= 0 && chk < len && _isPunctuation(fixed[chk]));
+                break;
+              case 'vowel':
+                ok = ((chk >= 0 && m.type == 'prefix') || (chk < len && m.type == 'suffix')) &&
+                    chk >= 0 &&
+                    chk < len &&
+                    _isVowel(fixed[chk]);
+                break;
+              case 'consonant':
+                ok = ((chk >= 0 && m.type == 'prefix') || (chk < len && m.type == 'suffix')) &&
+                    chk >= 0 &&
+                    chk < len &&
+                    _isConsonant(fixed[chk]);
+                break;
+              case 'exact':
+                final int s;
+                final int e;
+                if (m.type == 'suffix') {
+                  s = end;
+                  e = end + m.value.length;
+                } else {
+                  s = start - m.value.length;
+                  e = start;
+                }
+                // _isExact already applies negation.
+                if (!_isExact(m.value, fixed, s, e, m.negative)) {
+                  replace = false;
+                }
+                ok = true;
+                break;
+              default:
+                ok = true;
+            }
+            if (!replace) break;
+            if (m.scope != 'exact' && (ok == m.negative)) {
+              replace = false;
+              break;
+            }
+          }
+          if (replace) {
+            out.write(rule.replace);
+            cur = end - 1;
+            matched = true;
+            break;
+          }
+        }
+        if (matched) break;
+        out.write(pattern.replace);
+        cur = end - 1;
+        matched = true;
+        break;
+      }
+      if (!matched) out.write(fixed[cur]);
+    }
+    return out.toString();
   }
 }

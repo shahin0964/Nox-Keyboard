@@ -62,7 +62,7 @@ class _VoiceTypingPanelState extends State<VoiceTypingPanel>
         }
       });
       if (isFinal && text.trim().isNotEmpty) {
-        _bridge.commitText('${text.trim()} ');
+        widget.engine.commitExternalText('${text.trim()} ');
       }
     };
 

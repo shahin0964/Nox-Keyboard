@@ -24,6 +24,7 @@ class PreferencesHelper {
     _userDictCache = null;
     _toolbarOrderCache = null;
     _keyCommandsCache = null;
+    _avroChoicesCache = null;
   }
 
   Future<void> init() async {
@@ -289,11 +290,11 @@ class PreferencesHelper {
     if (RegExp(r'^\d+$').hasMatch(clean)) return;
     final map = Map<String, int>.from(learnedWordFreq);
     map[clean] = (map[clean] ?? 0) + 1;
-    if (map.length > 400) {
+    if (map.length > 2000) {
       final sorted = map.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
       map
         ..clear()
-        ..addEntries(sorted.take(350));
+        ..addEntries(sorted.take(1700));
     }
     _learnedFreqCache = map;
     await _prefs?.setString(AppConstants.keyLearnedWordFreq, jsonEncode(map));
@@ -314,6 +315,46 @@ class PreferencesHelper {
     _learnedBigramsCache = {};
     await _prefs?.setString(AppConstants.keyLearnedWordFreq, jsonEncode({}));
     await _prefs?.setString(AppConstants.keyLearnedBigrams, jsonEncode({}));
+    _avroChoicesCache = {};
+    await _prefs?.setString(AppConstants.keyLearnedAvroChoices, jsonEncode({}));
+  }
+
+  Future<void> forgetLearnedWord(String word) async {
+    final map = Map<String, int>.from(learnedWordFreq);
+    map.remove(word.trim());
+    _learnedFreqCache = map;
+    await _prefs?.setString(AppConstants.keyLearnedWordFreq, jsonEncode(map));
+  }
+
+  // Avro phonetic: roman spelling -> Bangla word the user picked (Gboard-style memory)
+  Map<String, String>? _avroChoicesCache;
+  Map<String, String> get learnedAvroChoices {
+    if (_avroChoicesCache != null) return _avroChoicesCache!;
+    final raw = _prefs?.getString(AppConstants.keyLearnedAvroChoices);
+    if (raw == null || raw.isEmpty) return _avroChoicesCache = {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return _avroChoicesCache = decoded.map((k, v) => MapEntry(k, v.toString()));
+    } catch (_) {
+      return _avroChoicesCache = {};
+    }
+  }
+
+  Future<void> setLearnedAvroChoice(String roman, String? bangla) async {
+    final key = roman.trim().toLowerCase();
+    if (key.isEmpty) return;
+    final map = Map<String, String>.from(learnedAvroChoices);
+    if (bangla == null || bangla.isEmpty) {
+      map.remove(key);
+    } else {
+      map.remove(key);
+      map[key] = bangla;
+    }
+    while (map.length > 1500) {
+      map.remove(map.keys.first);
+    }
+    _avroChoicesCache = map;
+    await _prefs?.setString(AppConstants.keyLearnedAvroChoices, jsonEncode(map));
   }
 
   // Auto-Learned Next-Word Followups (cached in RAM)
@@ -449,11 +490,11 @@ class PreferencesHelper {
   Future<bool> setKeyModeStayActive(bool val) async =>
       await _prefs?.setBool(AppConstants.keyKeyModeStayActive, val) ?? false;
 
-  bool get holdShortcutsEnabled => _prefs?.getBool(AppConstants.keyHoldShortcutsEnabled) ?? true;
+  bool get holdShortcutsEnabled => _prefs?.getBool(AppConstants.keyHoldShortcutsEnabled) ?? false;
   Future<bool> setHoldShortcutsEnabled(bool val) async =>
       await _prefs?.setBool(AppConstants.keyHoldShortcutsEnabled, val) ?? false;
 
-  bool get autoSpacePunctuation => _prefs?.getBool(AppConstants.keyAutoSpacePunctuation) ?? true;
+  bool get autoSpacePunctuation => _prefs?.getBool(AppConstants.keyAutoSpacePunctuation) ?? false;
   Future<bool> setAutoSpacePunctuation(bool val) async =>
       await _prefs?.setBool(AppConstants.keyAutoSpacePunctuation, val) ?? false;
 
@@ -461,7 +502,7 @@ class PreferencesHelper {
   Future<bool> setGlideTypingEnabled(bool val) async =>
       await _prefs?.setBool(AppConstants.keyGlideTypingEnabled, val) ?? false;
 
-  int get longPressDelayMs => (_prefs?.getInt(AppConstants.keyLongPressDelayMs) ?? 360).clamp(200, 600);
+  int get longPressDelayMs => (_prefs?.getInt(AppConstants.keyLongPressDelayMs) ?? 300).clamp(200, 600);
   Future<bool> setLongPressDelayMs(int ms) async =>
       await _prefs?.setInt(AppConstants.keyLongPressDelayMs, ms.clamp(200, 600)) ?? false;
 

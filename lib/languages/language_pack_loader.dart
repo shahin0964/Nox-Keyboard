@@ -87,7 +87,7 @@ class LanguagePackLoader {
       final keys = <KeyboardKey>[];
 
       if (rIdx == 2) {
-        keys.add(const KeyboardKey(primary: 'SHIFT', action: KeyAction.shift, flex: 14));
+        keys.add(const KeyboardKey(primary: 'SHIFT', action: KeyAction.shift, flex: 15));
       }
 
       for (final k in rawRow) {
@@ -102,18 +102,20 @@ class LanguagePackLoader {
       }
 
       if (rIdx == 2) {
-        keys.add(const KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 14));
+        keys.add(const KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 15));
       }
-      rows.add(KeyboardRow(keys: keys));
+      final used = keys.fold<int>(0, (sum, k) => sum + k.flex);
+      final inset = (rIdx != 2 && used < 100) ? (100 - used) ~/ 2 : 0;
+      rows.add(KeyboardRow(keys: keys, insetFlex: inset));
     }
 
     rows.add(const KeyboardRow(keys: [
-      KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 14),
-      KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+      KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 15),
       KeyboardKey(primary: ',', flex: 10),
-      KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 44),
+      KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+      KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 40),
       KeyboardKey(primary: '.', flex: 10),
-      KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 16),
+      KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 15),
     ]));
 
     return KeyboardPage(rows: rows);

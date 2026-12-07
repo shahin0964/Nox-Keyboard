@@ -273,6 +273,34 @@ class DictionaryService {
     return (_assetWords[group] ?? _fallbackWordsForGroup(group)).length;
   }
 
+  HashSet<String>? _userWordSetCache;
+  List<String>? _userWordSetSource;
+
+  HashSet<String> _userWordSet() {
+    final src = PreferencesHelper().userDictionary;
+    if (!identical(src, _userWordSetSource) || _userWordSetCache == null) {
+      _userWordSetSource = src;
+      _userWordSetCache = HashSet<String>.from(src.map((w) => w.toLowerCase()));
+    }
+    return _userWordSetCache!;
+  }
+
+  /// Fast O(1) check used by the autocorrect candidate generator ([lower] must be lowercase).
+  bool isKnownWord(String lower, String languageCode) {
+    if (lower.isEmpty) return false;
+    if (_userWordSet().contains(lower)) return true;
+    final group = _groupFor(languageCode);
+    _ensureSyncIndices(group);
+    return _wordSets[group]?.contains(lower) ?? false;
+  }
+
+  /// Returns the dictionary spelling (keeps capitalisation such as "I", "London").
+  String canonicalForm(String lower, String languageCode) {
+    final group = _groupFor(languageCode);
+    _ensureSyncIndices(group);
+    return _findCanonicalCase(group, lower);
+  }
+
   bool containsExact(String word, String languageCode) {
     final clean = word.trim().toLowerCase();
     if (clean.isEmpty) return false;

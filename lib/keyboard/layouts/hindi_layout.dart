@@ -36,7 +36,7 @@ class HindiLayout {
 
         // Row 3
         KeyboardRow(keys: [
-          KeyboardKey(primary: 'SHIFT', action: KeyAction.shift, flex: 14),
+          KeyboardKey(primary: 'SHIFT', action: KeyAction.shift, flex: 15),
           KeyboardKey(primary: shift ? 'ऐ' : 'ं', alternateChars: ['ं', 'ँ']),
           KeyboardKey(primary: shift ? 'म' : 'म', alternateChars: ['म', 'ण']),
           KeyboardKey(primary: shift ? 'न' : 'न', alternateChars: ['न', 'ञ']),
@@ -44,17 +44,17 @@ class HindiLayout {
           KeyboardKey(primary: shift ? 'ल' : 'ल', alternateChars: ['ल']),
           KeyboardKey(primary: shift ? 'स' : 'स', alternateChars: ['स', 'श', 'ष']),
           KeyboardKey(primary: shift ? 'य' : 'य', alternateChars: ['य']),
-          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 14),
+          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 15),
         ]),
 
         // Row 4
         KeyboardRow(keys: [
-          KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 14),
-          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 15),
           KeyboardKey(primary: ',', flex: 10),
-          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 44),
+          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 40),
           KeyboardKey(primary: '।', flex: 10),
-          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 16),
+          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 15),
         ]),
       ],
     );

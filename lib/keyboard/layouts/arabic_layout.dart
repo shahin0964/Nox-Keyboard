@@ -38,7 +38,7 @@ class ArabicLayout {
 
         // Row 3
         KeyboardRow(keys: [
-          KeyboardKey(primary: 'SHIFT', action: KeyAction.shift, flex: 14),
+          KeyboardKey(primary: 'SHIFT', action: KeyAction.shift, flex: 15),
           KeyboardKey(primary: shift ? '~' : 'ئ', alternateChars: ['ئ', 'ء']),
           KeyboardKey(primary: shift ? 'ْ' : 'ء', alternateChars: ['ء']),
           KeyboardKey(primary: shift ? '}' : 'ؤ', alternateChars: ['ؤ']),
@@ -49,17 +49,17 @@ class ArabicLayout {
           KeyboardKey(primary: shift ? '?' : 'و', alternateChars: ['و']),
           KeyboardKey(primary: shift ? '!' : 'ز', alternateChars: ['ز']),
           KeyboardKey(primary: shift ? 'ّ' : 'ظ', alternateChars: ['ظ']),
-          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 14),
+          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 15),
         ]),
 
         // Row 4
         KeyboardRow(keys: [
-          KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 14),
-          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 15),
           KeyboardKey(primary: '،', flex: 10),
-          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 44),
+          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 40),
           KeyboardKey(primary: '.', flex: 10),
-          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 16),
+          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 15),
         ]),
       ],
     );

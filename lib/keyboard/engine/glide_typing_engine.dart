@@ -82,10 +82,10 @@ class GlideTypingEngine {
 
     for (int r = 0; r < rowCount - 1; r++) {
       final row = page.rows[r];
-      final totalFlex = row.keys.fold<int>(0, (sum, k) => sum + k.flex);
+      final totalFlex = row.totalFlex;
       if (totalFlex <= 0) continue;
 
-      int accFlex = 0;
+      int accFlex = row.insetFlex;
       final cy = (r + 0.5) / rowCount;
       for (final k in row.keys) {
         final cx = (accFlex + k.flex * 0.5) / totalFlex;

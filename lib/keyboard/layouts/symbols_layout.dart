@@ -48,7 +48,7 @@ class SymbolsLayout {
 
         // Row 3
         KeyboardRow(keys: [
-          KeyboardKey(primary: '=\\<', action: KeyAction.switchMoreSymbols, flex: 14),
+          KeyboardKey(primary: '=\\<', action: KeyAction.switchMoreSymbols, flex: 15),
           KeyboardKey(primary: '*'),
           KeyboardKey(primary: '"'),
           KeyboardKey(primary: "'"),
@@ -56,17 +56,17 @@ class SymbolsLayout {
           KeyboardKey(primary: ';'),
           KeyboardKey(primary: '!'),
           KeyboardKey(primary: '?'),
-          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 14),
+          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 15),
         ]),
 
         // Row 4
         KeyboardRow(keys: [
-          KeyboardKey(primary: 'ABC', action: KeyAction.switchLetters, flex: 14),
-          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: 'ABC', action: KeyAction.switchLetters, flex: 15),
           KeyboardKey(primary: ',', flex: 10),
-          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 44),
+          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 40),
           KeyboardKey(primary: '.', flex: 10),
-          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 16),
+          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 15),
         ]),
       ],
     );
@@ -105,7 +105,7 @@ class SymbolsLayout {
 
         // Row 3
         KeyboardRow(keys: [
-          KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 14),
+          KeyboardKey(primary: '?123', action: KeyAction.switchSymbols, flex: 15),
           KeyboardKey(primary: '%'),
           KeyboardKey(primary: '©'),
           KeyboardKey(primary: '®'),
@@ -113,17 +113,17 @@ class SymbolsLayout {
           KeyboardKey(primary: '✓'),
           KeyboardKey(primary: '['),
           KeyboardKey(primary: ']'),
-          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 14),
+          KeyboardKey(primary: 'BACKSPACE', action: KeyAction.backspace, flex: 15),
         ]),
 
         // Row 4: Keep 🌐 locked in exact same position across symbols pages
         KeyboardRow(keys: [
-          KeyboardKey(primary: 'ABC', action: KeyAction.switchLetters, flex: 14),
-          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: 'ABC', action: KeyAction.switchLetters, flex: 15),
           KeyboardKey(primary: '<', alternateChars: ['<', '«'], flex: 10),
-          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 44),
+          KeyboardKey(primary: '🌐', action: KeyAction.switchLanguage, flex: 10),
+          KeyboardKey(primary: 'SPACE', action: KeyAction.space, flex: 40),
           KeyboardKey(primary: '>', secondary: '…', alternateChars: ['>', '»', '…'], flex: 10),
-          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 16),
+          KeyboardKey(primary: 'ENTER', action: KeyAction.enter, flex: 15),
         ]),
       ],
     );

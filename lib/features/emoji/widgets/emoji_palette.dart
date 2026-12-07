@@ -214,7 +214,7 @@ class _EmojiPaletteState extends State<EmojiPalette> {
                 return InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: () async {
-                    await ImePlatformBridge().commitText(emoji);
+                    widget.engine.commitExternalText(emoji);
                     await _prefs.addRecentEmoji(emoji);
                   },
                   child: Center(

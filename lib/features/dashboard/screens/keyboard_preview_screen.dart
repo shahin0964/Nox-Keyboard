@@ -36,6 +36,10 @@ class _KeyboardPreviewScreenState extends State<KeyboardPreviewScreen> {
       if (mounted) setState(() {});
     };
 
+    _bridge.mockFinishComposingCallback = () {
+      _composingLen = 0;
+    };
+
     _bridge.mockCommitCallback = (text) {
       final current = _controller.text;
       if (_composingLen > 0) {

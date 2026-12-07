@@ -1,6 +1,6 @@
 class AppConstants {
   static const String appName = 'Nox Keyboard';
-  static const String appVersion = '1.0.22';
+  static const String appVersion = '1.1.0';
   static const String packageName = 'com.Nox.Keyboard';
   static const String imeServiceClass = 'com.Nox.Keyboard.NoxInputMethodService';
 
@@ -37,6 +37,7 @@ class AppConstants {
   static const String keyDictionarySeeded = 'dictionary_seeded';
   static const String keyLearnedWordFreq = 'learned_word_freq';
   static const String keyLearnedBigrams = 'learned_bigrams';
+  static const String keyLearnedAvroChoices = 'learned_avro_choices';
   static const String keyImageClips = 'image_clips';
   static const String keyToolbarOrder = 'toolbar_tool_order';
   static const String keyOnboardingCompleted = 'onboarding_completed';
