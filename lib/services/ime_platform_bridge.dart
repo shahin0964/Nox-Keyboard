@@ -75,8 +75,8 @@ class ImePlatformBridge {
   }
 
   /// Real bottom system inset (navigation bar) of the IME window, in dp.
-  /// 0 when the window already sits above the navigation bar.
-  final ValueNotifier<double> bottomInsetDp = ValueNotifier<double>(0.0);
+  /// Defaults to 48dp so bottom keys always stay cleanly above the Android nav/switcher bar.
+  final ValueNotifier<double> bottomInsetDp = ValueNotifier<double>(48.0);
   double get navBarHeightDp => bottomInsetDp.value;
 
   void _setBottomInset(double? v) {

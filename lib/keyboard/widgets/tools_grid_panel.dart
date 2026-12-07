@@ -116,7 +116,8 @@ class _ToolsGridPanelState extends State<ToolsGridPanel> {
           // 4-column Drag-and-Drop / Reorderable Grid of tools
           Expanded(
             child: GridView.builder(
-              physics: const NeverScrollableScrollPhysics(),
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 10),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 4,
                 crossAxisSpacing: 6,

@@ -74,6 +74,7 @@ class KeyboardEngine extends ChangeNotifier {
 
   String? _clipboardChipText;
   String? _clipboardChipLabel;
+  String? _lastHandledClipboardText;
   String? get clipboardChipLabel => _clipboardChipLabel;
 
   bool _isKeyCommandMode = false;
@@ -151,6 +152,7 @@ class KeyboardEngine extends ChangeNotifier {
   void pasteClipboardChip() {
     final text = _clipboardChipText;
     if (text == null || text.isEmpty) return;
+    _lastHandledClipboardText = text;
     _clipboardChipText = null;
     _clipboardChipLabel = null;
     commitExternalText(text);
@@ -158,6 +160,7 @@ class KeyboardEngine extends ChangeNotifier {
 
   void dismissClipboardChip() {
     if (_clipboardChipLabel == null) return;
+    _lastHandledClipboardText = _clipboardChipText;
     _clipboardChipText = null;
     _clipboardChipLabel = null;
     notifyListeners();
@@ -165,7 +168,11 @@ class KeyboardEngine extends ChangeNotifier {
 
   void _detectClipboardChip(String clip) {
     final trimmed = clip.trim();
-    if (trimmed.isEmpty || _isPassword || _isSensitive || _isIncognito) {
+    if (trimmed.isEmpty ||
+        trimmed == _lastHandledClipboardText ||
+        _isPassword ||
+        _isSensitive ||
+        _isIncognito) {
       _clipboardChipText = null;
       _clipboardChipLabel = null;
       return;
@@ -900,6 +907,11 @@ class KeyboardEngine extends ChangeNotifier {
   void _handleCharacter(String char, {bool bypassAutoKar = false}) {
     _forceShowToolbar = false;
     _lastGlide = null;
+    if (_clipboardChipLabel != null) {
+      _lastHandledClipboardText = _clipboardChipText;
+      _clipboardChipText = null;
+      _clipboardChipLabel = null;
+    }
 
     if (_isKeyCommandMode && _mode == KeyboardMode.letters) {
       _handleKeyCommand(char);

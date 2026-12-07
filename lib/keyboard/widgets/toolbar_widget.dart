@@ -77,7 +77,9 @@ class ToolbarWidget extends StatelessWidget {
                 ? _buildKeyModeBanner()
                 : (hasSuggestions
                     ? _buildSuggestionsRow(context)
-                    : (engine.clipboardChipLabel != null && !engine.forceShowToolbar
+                    : (engine.clipboardChipLabel != null &&
+                            !engine.forceShowToolbar &&
+                            engine.activePanel == KeyboardPanel.none
                         ? _buildClipboardChipBanner()
                         : _buildToolsRow(context))),
           ),

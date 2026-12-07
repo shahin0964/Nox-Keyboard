@@ -76,18 +76,26 @@ class NoxInputMethodService : InputMethodService() {
      */
     class InputViewContainer(context: Context) : FrameLayout(context) {
         var contentHeightDp: Float = 262f
-        var bottomInsetPx: Int = 0
+        private val density: Float get() = context.resources.displayMetrics.density
+        private val minNavBarPx: Int = detectNavBarHeightPx()
+        var bottomInsetPx: Int = minNavBarPx
             private set
         var onBottomInsetChanged: ((Float) -> Unit)? = null
 
-        private val density: Float get() = context.resources.displayMetrics.density
-
         val bottomInsetDp: Float get() = bottomInsetPx / density
+
+        private fun detectNavBarHeightPx(): Int {
+            val resId = context.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+            val px = if (resId > 0) context.resources.getDimensionPixelSize(resId) else (48 * density).toInt()
+            val minFloor = (48 * density).toInt()
+            val maxCap = (64 * density).toInt()
+            return px.coerceIn(minFloor, maxCap)
+        }
 
         init {
             ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
                 val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-                val safe = nav.coerceIn(0, (64 * density).toInt())
+                val safe = maxOf(nav, minNavBarPx).coerceIn(minNavBarPx, (72 * density).toInt())
                 if (safe != bottomInsetPx) {
                     bottomInsetPx = safe
                     requestLayout()
@@ -95,6 +103,11 @@ class NoxInputMethodService : InputMethodService() {
                 }
                 insets
             }
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            ViewCompat.requestApplyInsets(this)
         }
 
         fun updateDimensions(contentDp: Float) {
