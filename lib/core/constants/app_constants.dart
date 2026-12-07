@@ -1,6 +1,6 @@
 class AppConstants {
   static const String appName = 'Nox Keyboard';
-  static const String appVersion = '1.1.1';
+  static const String appVersion = '1.1.2';
   static const String packageName = 'com.Nox.Keyboard';
   static const String imeServiceClass = 'com.Nox.Keyboard.NoxInputMethodService';
 

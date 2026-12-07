@@ -73,5 +73,14 @@ void main() {
       engine.forgetChoice('sohel');
       expect(engine.getTopCandidate('sohel'), isNot('সোহেল'));
     });
+
+    test('English words in Avro suggest natural Bangla pronunciation', () {
+      expect(engine.getTopCandidate('option'), 'অপশন');
+      expect(engine.getTopCandidate('optiongulo'), 'অপশনগুলো');
+      expect(engine.getTopCandidate('setting'), 'সেটিং');
+      expect(engine.getTopCandidate('action'), 'অ্যাকশন');
+      expect(engine.getTopCandidate('station'), 'স্টেশন');
+      expect(engine.getPhoneticSuggestions('opti').contains('অপশন'), true);
+    });
   });
 }

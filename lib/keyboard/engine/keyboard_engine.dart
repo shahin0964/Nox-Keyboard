@@ -203,7 +203,6 @@ class KeyboardEngine extends ChangeNotifier {
   bool _shiftHeld = false;
   bool _shiftChordUsed = false;
   bool _autoSpaceInserted = false; // space added by a suggestion/glide pick (Gboard "phantom" space)
-  Map<String, String>? _lastAvroCommit; // {roman, bangla, suffix}
   Map<String, String>? _lastGlide; // {word, suffix}
   Timer? _resyncTimer;
 
@@ -250,7 +249,6 @@ class KeyboardEngine extends ChangeNotifier {
       _composingWord = '';
       _composingShown = '';
       _autocorrectService.clearLastAutocorrect();
-      _lastAvroCommit = null;
       _lastGlide = null;
       _autoSpaceInserted = false;
       _contextBefore = data['textBeforeCursor'] as String? ?? '';
@@ -323,7 +321,6 @@ class KeyboardEngine extends ChangeNotifier {
       _isKeyCommandMode = false;
       _shiftHeld = false;
       _autocorrectService.clearLastAutocorrect();
-      _lastAvroCommit = null;
       _lastGlide = null;
       _gridRevision++;
       notifyListeners();
@@ -346,7 +343,6 @@ class KeyboardEngine extends ChangeNotifier {
     _composingWord = '';
     _composingShown = '';
     _autocorrectService.clearLastAutocorrect();
-    _lastAvroCommit = null;
     _lastGlide = null;
     _autoSpaceInserted = false;
     _lastSpaceTapTime = null;
@@ -853,9 +849,6 @@ class KeyboardEngine extends ChangeNotifier {
     _bridge.commitText(text);
     _contextBefore += text;
     _learnCommittedWord(text);
-    if (_isAvroActive) {
-      _lastAvroCommit = {'roman': _composingWord, 'bangla': text, 'suffix': ''};
-    }
     _composingWord = '';
     _composingShown = '';
     _editSeq++;
@@ -876,7 +869,6 @@ class KeyboardEngine extends ChangeNotifier {
     String word;
     if (_isAvroActive) {
       word = _avroTop();
-      _lastAvroCommit = {'roman': _composingWord, 'bangla': word, 'suffix': separator};
       _autocorrectService.clearLastAutocorrect();
     } else {
       word = _composingWord;
@@ -939,7 +931,6 @@ class KeyboardEngine extends ChangeNotifier {
       // Avro uses ` (hasanta) and some punctuation inside words: k`… ; keep them composing too
       final continuesWord = isRomanLetter || (char == '`' && _composingWord.isNotEmpty);
       if (continuesWord) {
-        _lastAvroCommit = null;
         _autocorrectService.clearLastAutocorrect();
         _autoSpaceInserted = false;
         _composingWord += char;
@@ -963,7 +954,6 @@ class KeyboardEngine extends ChangeNotifier {
 
     if (isWordChar && _mode == KeyboardMode.letters && !_isPassword && !isLatinContext) {
       _autocorrectService.clearLastAutocorrect();
-      _lastAvroCommit = null;
       _autoSpaceInserted = false;
       _composingWord += char;
       _editSeq++;
@@ -998,7 +988,6 @@ class KeyboardEngine extends ChangeNotifier {
         _finishComposingAsIs();
       }
       _autocorrectService.clearLastAutocorrect();
-      _lastAvroCommit = null;
       _autoSpaceInserted = false;
       _editSeq++;
       _bridge.commitText(char);
@@ -1057,59 +1046,9 @@ class KeyboardEngine extends ChangeNotifier {
   void _handleBackspace() {
     _lastGlide = null;
     _lastSpaceTapTime = null;
+    _autocorrectService.clearLastAutocorrect();
 
-    // 1. Undo autocorrect right after it happened: "the " -> "teh" (Gboard)
-    final lastAuto = _autocorrectService.lastAutocorrection;
-    if (lastAuto != null && _composingWord.isEmpty) {
-      final original = lastAuto['original']!;
-      final corrected = lastAuto['corrected']!;
-      _autocorrectService.clearLastAutocorrect();
-      String? expected;
-      if (_contextBefore.endsWith('$corrected ')) {
-        expected = '$corrected ';
-      } else if (_contextBefore.endsWith(corrected)) {
-        expected = corrected;
-      } else {
-        final m = RegExp(r'[.,!?;:]$').firstMatch(_contextBefore);
-        if (m != null && _contextBefore.endsWith('$corrected${m.group(0)}')) {
-          expected = '$corrected${m.group(0)}';
-        }
-      }
-      if (expected != null) {
-        _editSeq++;
-        _bridge.replaceTextBeforeCursor(expected, original, compose: true);
-        _contextBefore = _contextBefore.substring(0, _contextBefore.length - expected.length);
-        _composingWord = original;
-        _composingShown = original;
-        // The user rejected the correction: remember the word so it is not corrected again.
-        _prefs.recordLearnedWord(original);
-        _prefs.recordLearnedWord(original);
-        _updateSuggestions();
-        _refreshAutoShift();
-        notifyListeners();
-        return;
-      }
-    }
-
-    // 2. Avro: backspace right after a committed word re-opens it for editing
-    final lastAvro = _lastAvroCommit;
-    _lastAvroCommit = null;
-    if (lastAvro != null && _composingWord.isEmpty && _isAvroActive) {
-      final expected = '${lastAvro['bangla']}${lastAvro['suffix']}';
-      if (expected.isNotEmpty && _contextBefore.endsWith(expected)) {
-        _editSeq++;
-        _composingWord = lastAvro['roman']!;
-        _contextBefore = _contextBefore.substring(0, _contextBefore.length - expected.length);
-        _updateSuggestions();
-        final shown = _avroTop();
-        _composingShown = shown;
-        _bridge.replaceTextBeforeCursor(expected, shown, compose: true);
-        notifyListeners();
-        return;
-      }
-    }
-
-    // 3. Editing the composing word
+    // 1. Editing the active composing word
     if (_composingWord.isNotEmpty) {
       _editSeq++;
       _composingWord = _deleteLastChar(_composingWord);
@@ -1120,19 +1059,12 @@ class KeyboardEngine extends ChangeNotifier {
       return;
     }
 
-    // 4. Plain delete
+    // 2. Plain delete: deleting a space (or character) never mutates the previous word
     _editSeq++;
     _autoSpaceInserted = false;
     _bridge.deleteBackward();
     if (_contextBefore.isNotEmpty) {
       _contextBefore = _deleteLastChar(_contextBefore);
-    }
-    // Deleting the space after a word re-attaches that word for suggestions (Gboard)
-    if (_canComposeLatinOrScript && !_bridge.isMockMode) {
-      final m = RegExp(r"[\p{L}\p{M}']+$", unicode: true).firstMatch(_contextBefore);
-      if (m != null && m.group(0)!.length <= 32 && !m.group(0)!.startsWith("'")) {
-        _resumeComposing(m.group(0)!);
-      }
     }
     _refreshAutoShift();
     _updateSuggestions();
@@ -1151,7 +1083,6 @@ class KeyboardEngine extends ChangeNotifier {
   void handleSwipeDelete() {
     _editSeq++;
     _autocorrectService.clearLastAutocorrect();
-    _lastAvroCommit = null;
     if (_composingWord.isNotEmpty) {
       _composingWord = '';
       _composingShown = '';
@@ -1201,7 +1132,6 @@ class KeyboardEngine extends ChangeNotifier {
       _contextBefore = _contextBefore.substring(0, _contextBefore.length - 1) + sentenceEnd;
       _lastSpaceTapTime = null;
       _autocorrectService.clearLastAutocorrect();
-      _lastAvroCommit = null;
       _autoSpaceInserted = false;
       _refreshAutoShift();
       _updateSuggestions();
@@ -1211,7 +1141,6 @@ class KeyboardEngine extends ChangeNotifier {
 
     _lastSpaceTapTime = now;
     _autocorrectService.clearLastAutocorrect();
-    _lastAvroCommit = null;
     _autoSpaceInserted = false;
     _editSeq++;
     _bridge.commitText(' ');
@@ -1229,7 +1158,6 @@ class KeyboardEngine extends ChangeNotifier {
       // Avro commits the displayed Bangla word; other languages keep the word exactly as typed.
       _commitWordWithSeparator('', allowAutocorrect: false);
     }
-    _lastAvroCommit = null;
     _autoSpaceInserted = false;
     _editSeq++;
     _candidates = [];
@@ -1260,7 +1188,6 @@ class KeyboardEngine extends ChangeNotifier {
           _banglaPhonetic.learnChoice(_composingWord, text);
           _prefs.setLearnedAvroChoice(_composingWord, text);
         }
-        _lastAvroCommit = {'roman': _composingWord, 'bangla': text, 'suffix': ' '};
       } else if (candidate.isLiteral) {
         // User explicitly kept what they typed -> treat as a valid word from now on.
         _prefs.recordLearnedWord(text);
@@ -1344,7 +1271,6 @@ class KeyboardEngine extends ChangeNotifier {
     _cursorDragActive = true;
     _finishComposingAsIs();
     _autocorrectService.clearLastAutocorrect();
-    _lastAvroCommit = null;
     _dragAccumulator = 0;
   }
 
@@ -1418,7 +1344,6 @@ class KeyboardEngine extends ChangeNotifier {
     _finishComposingAsIs();
     _editSeq++;
     _autocorrectService.clearLastAutocorrect();
-    _lastAvroCommit = null;
     _autoSpaceInserted = false;
     _bridge.commitText(text);
     _contextBefore += text;
