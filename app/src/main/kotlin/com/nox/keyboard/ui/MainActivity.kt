@@ -41,6 +41,7 @@ enum class AppScreen {
     HOME,
     LANGUAGES,
     THEMES,
+    FONTS,
     PREFERENCES,
     SMART_TYPING,
     CLIPBOARD_PRIVACY
@@ -134,7 +135,7 @@ private fun NoxCompanionRoot(
     }
 
     var currentScreen by remember {
-        mutableStateOf(if (imeEnabled && imeSelected) AppScreen.HOME else AppScreen.ONBOARDING)
+        mutableStateOf(AppScreen.HOME)
     }
 
     BackHandler(enabled = currentScreen != AppScreen.HOME && currentScreen != AppScreen.ONBOARDING) {
@@ -166,6 +167,12 @@ private fun NoxCompanionRoot(
         )
 
         AppScreen.THEMES -> ThemeStudioScreen(
+            settings = settings,
+            prefsRepo = prefsRepo,
+            onBack = { currentScreen = AppScreen.HOME }
+        )
+
+        AppScreen.FONTS -> FontsScreen(
             settings = settings,
             prefsRepo = prefsRepo,
             onBack = { currentScreen = AppScreen.HOME }

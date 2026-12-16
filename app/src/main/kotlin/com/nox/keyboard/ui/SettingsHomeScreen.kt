@@ -1,40 +1,48 @@
 package com.nox.keyboard.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,12 +50,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nox.keyboard.data.NoxSettings
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsHomeScreen(
     settings: NoxSettings,
@@ -58,130 +78,504 @@ fun SettingsHomeScreen(
     onNavigate: (AppScreen) -> Unit
 ) {
     var showTestDialog by remember { mutableStateOf(false) }
+    var showProDialog by remember { mutableStateOf(false) }
     var testInput by remember { mutableStateOf("") }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Keyboard,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text("Nox Keyboard", fontWeight = FontWeight.Bold)
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showTestDialog = true }) {
-                        Icon(Icons.Rounded.Keyboard, contentDescription = "Test Keyboard")
-                    }
-                }
-            )
-        }
-    ) { padding ->
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFF3F6FF))
+    ) {
+        // Scrollable content
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Compact activation banner only if not yet enabled or selected
-            if (!imeEnabled || !imeSelected) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
+            // ==================== TOP GLOWING CURVED HEADER + HERO ====================
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF0A1445),
+                                Color(0xFF1D35B8),
+                                Color(0xFF4C1D95),
+                                Color(0xFF0E1B4D)
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(900f, 900f)
+                        )
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // Top App Bar Row
                     Row(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Glowing rounded keyboard icon
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = Color(0xFF38BDF8), spotColor = Color(0xFF9333EA))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFFA855F7), Color(0xFF3B82F6), Color(0xFF06B6D4))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Keyboard,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+
+                        Spacer(Modifier.width(12.dp))
+
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (!imeEnabled) "Nox Keyboard is not enabled" else "Switch to Nox Keyboard",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = "Nox Keyboard",
+                                color = Color.White,
+                                fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (!imeEnabled) "Enable it in Android Settings to start typing." else "Select Nox Keyboard as your default input method.",
-                                style = MaterialTheme.typography.bodySmall
+                                text = "Smart • Fast • Beautiful",
+                                color = Color(0xFFC7D2FE),
+                                fontSize = 12.sp
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Button(
-                            onClick = { if (!imeEnabled) onOpenEnableSettings() else onOpenPicker() },
-                            shape = RoundedCornerShape(12.dp)
+
+                        // Gold-bordered Pro pill
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color(0xFF231D15))
+                                .border(1.2.dp, Color(0xFFFACC15), RoundedCornerShape(20.dp))
+                                .clickable { showProDialog = true }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(if (!imeEnabled) "Enable" else "Switch")
+                            Icon(
+                                imageVector = Icons.Rounded.WorkspacePremium,
+                                contentDescription = null,
+                                tint = Color(0xFFFACC15),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Pro",
+                                color = Color(0xFFFDE047),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        // Circular Settings button
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.16f))
+                                .clickable { onNavigate(AppScreen.CLIPBOARD_PRIVACY) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+
+                    // Hero Glass Banner Card with 3D Tilted Phone Mockup
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF14329C).copy(alpha = 0.92f),
+                                        Color(0xFF281D7A).copy(alpha = 0.95f),
+                                        Color(0xFF10205A).copy(alpha = 0.95f)
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                brush = Brush.linearGradient(
+                                    listOf(Color(0x6638BDF8), Color(0x55C084FC), Color(0x3338BDF8))
+                                ),
+                                shape = RoundedCornerShape(24.dp)
+                            )
+                            .padding(start = 16.dp, end = 10.dp, top = 16.dp, bottom = 16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Left Hero Copy + CTA
+                            Column(
+                                modifier = Modifier.weight(1.08f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = buildAnnotatedString {
+                                        withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+                                            append("Type ")
+                                        }
+                                        withStyle(SpanStyle(color = Color(0xFF22D3EE), fontWeight = FontWeight.ExtraBold)) {
+                                            append("Smarter\n")
+                                        }
+                                        withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+                                            append("Live ")
+                                        }
+                                        withStyle(SpanStyle(color = Color(0xFFE879F9), fontWeight = FontWeight.ExtraBold)) {
+                                            append("Better")
+                                        }
+                                    },
+                                    fontSize = 23.sp,
+                                    lineHeight = 28.sp
+                                )
+
+                                Text(
+                                    text = "Customize your keyboard with amazing features",
+                                    color = Color(0xFFD6E0FF),
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+
+                                Spacer(Modifier.height(4.dp))
+
+                                // Gradient Pill CTA Button
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(Color(0xFF06B6D4), Color(0xFF6366F1), Color(0xFFA855F7))
+                                            )
+                                        )
+                                        .clickable {
+                                            when {
+                                                !imeEnabled -> onOpenEnableSettings()
+                                                !imeSelected -> onOpenPicker()
+                                                else -> showTestDialog = true
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = when {
+                                                !imeEnabled -> "Enable Now"
+                                                !imeSelected -> "Select Now"
+                                                else -> "Get Started"
+                                            },
+                                            color = Color.White,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.width(6.dp))
+
+                            // Right Tilted 3D Phone Mockup
+                            HeroPhoneMockup(
+                                modifier = Modifier
+                                    .weight(0.95f)
+                                    .graphicsLayer { rotationZ = 6f }
+                            )
                         }
                     }
                 }
             }
 
-            // Quick Test Box
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            // ==================== MAIN FEATURES SECTION ====================
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Quick Test (টাইপ করে দেখুন)",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GridView,
+                        contentDescription = null,
+                        tint = Color(0xFF283556),
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = testInput,
-                        onValueChange = { testInput = it },
-                        placeholder = { Text("Active: ${settings.activeLayout.displayName}") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Main Features",
+                        color = Color(0xFF111827),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onNavigate(AppScreen.LANGUAGES) }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "See All",
+                            color = Color(0xFF1E293B),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = Color(0xFF1E293B),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                // 2x2 Pastel Gradient Feature Grid
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PastelFeatureCard(
+                        modifier = Modifier.weight(1f),
+                        title = "Themes",
+                        subtitle = "Beautiful themes\nfor every mood",
+                        gradientColors = listOf(Color(0xFFF6E3FF), Color(0xFFEAD0FF)),
+                        badgeColor = Color(0xFFDAB6FC),
+                        iconTint = Color(0xFF9333EA),
+                        icon = Icons.Rounded.Palette,
+                        onClick = { onNavigate(AppScreen.THEMES) }
+                    )
+                    PastelFeatureCard(
+                        modifier = Modifier.weight(1f),
+                        title = "Customize",
+                        subtitle = "Personalize your\nkeyboard",
+                        gradientColors = listOf(Color(0xFFDFF1FF), Color(0xFFC9E5FF)),
+                        badgeColor = Color(0xFFB3DBFF),
+                        iconTint = Color(0xFF2563EB),
+                        icon = Icons.Rounded.AutoFixHigh,
+                        onClick = { onNavigate(AppScreen.LANGUAGES) }
                     )
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PastelFeatureCard(
+                        modifier = Modifier.weight(1f),
+                        title = "Fonts",
+                        subtitle = "Choose stylish\nfonts",
+                        gradientColors = listOf(Color(0xFFDCF9EA), Color(0xFFC5F3DC)),
+                        badgeColor = Color(0xFFA7ECCB),
+                        iconTint = Color(0xFF15803D),
+                        badgeText = "Aa",
+                        onClick = { onNavigate(AppScreen.FONTS) }
+                    )
+                    PastelFeatureCard(
+                        modifier = Modifier.weight(1f),
+                        title = "Sound & Vibration",
+                        subtitle = "Feel the touch",
+                        gradientColors = listOf(Color(0xFFFFEDE0), Color(0xFFFFDFC7)),
+                        badgeColor = Color(0xFFFFD0B0),
+                        iconTint = Color(0xFFEA580C),
+                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                        onClick = { onNavigate(AppScreen.PREFERENCES) }
+                    )
+                }
+
+                Spacer(Modifier.height(4.dp))
+
+                // ==================== PREMIUM FEATURES SECTION ====================
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFF59E0B),
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Premium Features",
+                        color = Color(0xFF111827),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                Brush.horizontalGradient(listOf(Color(0xFF6366F1), Color(0xFF9333EA)))
+                            )
+                            .clickable { showProDialog = true }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WorkspacePremium,
+                            contentDescription = null,
+                            tint = Color(0xFFFDE047),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Unlock More",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // Purple Diamond Pro Banner
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(10.dp, RoundedCornerShape(22.dp), ambientColor = Color(0xFF6D28D9), spotColor = Color(0xFF6D28D9))
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFF6D28D9), Color(0xFF4F46E5), Color(0xFF4338CA))
+                            )
+                        )
+                        .clickable { showProDialog = true }
+                        .padding(horizontal = 14.dp, vertical = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Glowing Faceted Diamond Canvas Illustration
+                        GlowingDiamondGraphic(modifier = Modifier.size(66.dp))
+
+                        Spacer(Modifier.width(10.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            listOf(
+                                "Advanced Themes",
+                                "Key Sound Effects",
+                                "Emoji Suggestions",
+                                "Smart Dictionary & More"
+                            ).forEach { feature ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF67E8F9),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = feature,
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.width(6.dp))
+
+                        // Golden Go Pro Button
+                        Button(
+                            onClick = { showProDialog = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFFACC15),
+                                contentColor = Color(0xFF1C1917)
+                            ),
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WorkspacePremium,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Go Pro", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
             }
+        }
 
-            // Clean Ridmik-style Categorized Settings List
-            SettingsMenuRow(
-                icon = Icons.Rounded.Translate,
-                title = "Languages & Layouts",
-                subtitle = settings.enabledLayouts().joinToString(" • ") { it.spaceLabel },
-                onClick = { onNavigate(AppScreen.LANGUAGES) }
-            )
-
-            SettingsMenuRow(
-                icon = Icons.Rounded.Palette,
-                title = "Theme Studio",
-                subtitle = "Theme: ${settings.themeId.replaceFirstChar { it.uppercase() }} • Borders ${if (settings.keyBorders) "On" else "Off"}",
-                onClick = { onNavigate(AppScreen.THEMES) }
-            )
-
-            SettingsMenuRow(
-                icon = Icons.Rounded.Tune,
-                title = "Preferences",
-                subtitle = "Height ${settings.heightScalePercent}% • Number row, hints, sound & vibration",
-                onClick = { onNavigate(AppScreen.PREFERENCES) }
-            )
-
-            SettingsMenuRow(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "Smart Typing & Dictionary",
-                subtitle = "Suggestions, auto-cap, double-space & personal dictionary",
-                onClick = { onNavigate(AppScreen.SMART_TYPING) }
-            )
-
-            SettingsMenuRow(
-                icon = Icons.Rounded.ContentPaste,
-                title = "Clipboard, Privacy & About",
-                subtitle = "Clipboard history, offline privacy guarantee & version info",
-                onClick = { onNavigate(AppScreen.CLIPBOARD_PRIVACY) }
-            )
+        // ==================== BOTTOM NAVIGATION BAR ====================
+        Surface(
+            color = Color.White,
+            shadowElevation = 12.dp,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(top = 10.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BottomNavItem(
+                    label = "Home",
+                    icon = Icons.Rounded.Home,
+                    selected = true,
+                    onClick = {}
+                )
+                BottomNavItem(
+                    label = "Themes",
+                    icon = Icons.Rounded.Palette,
+                    selected = false,
+                    onClick = { onNavigate(AppScreen.THEMES) }
+                )
+                BottomNavItem(
+                    label = "Customize",
+                    icon = Icons.Rounded.GridView,
+                    selected = false,
+                    onClick = { onNavigate(AppScreen.SMART_TYPING) }
+                )
+                BottomNavItem(
+                    label = "Settings",
+                    icon = Icons.Rounded.Settings,
+                    selected = false,
+                    onClick = { onNavigate(AppScreen.CLIPBOARD_PRIVACY) }
+                )
+            }
         }
     }
 
@@ -190,55 +584,306 @@ fun SettingsHomeScreen(
             onDismissRequest = { showTestDialog = false },
             title = { Text("Test Nox Keyboard") },
             text = {
-                OutlinedTextField(
-                    value = testInput,
-                    onValueChange = { testInput = it },
-                    placeholder = { Text("Type English or বাংলা here...") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Active layout: ${settings.activeLayout.displayName}. Swipe spacebar to switch English / অভ্র / প্রভাত / জাতীয়.",
+                        fontSize = 13.sp,
+                        color = Color(0xFF475569)
+                    )
+                    OutlinedTextField(
+                        value = testInput,
+                        onValueChange = { testInput = it },
+                        placeholder = { Text("এখানে টাইপ করে দেখুন...") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTestDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showProDialog) {
+        AlertDialog(
+            onDismissRequest = { showProDialog = false },
+            title = { Text("Nox Keyboard Features") },
+            text = {
+                Text(
+                    "All core typing, Bangla Avro/Probhat/Jatiyo layouts, Theme Studio, Custom Photo backgrounds, Fonts, Clipboard & Offline Dictionary are unlocked and 100% free in Nox Keyboard!",
+                    fontSize = 14.sp
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showTestDialog = false }) { Text("Close") }
+                TextButton(onClick = {
+                    showProDialog = false
+                    onNavigate(AppScreen.THEMES)
+                }) { Text("Explore Themes") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProDialog = false }) { Text("Close") }
             }
         )
     }
 }
 
 @Composable
-private fun SettingsMenuRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
-) {
-    Card(
+private fun HeroPhoneMockup(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .shadow(14.dp, RoundedCornerShape(18.dp), ambientColor = Color(0xFF38BDF8), spotColor = Color(0xFF9333EA))
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF0E1630))
+            .border(1.5.dp, Color(0xFF60A5FA).copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+            .padding(5.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        // Light chat area inside phone
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 13.dp, topEnd = 13.dp, bottomStart = 6.dp, bottomEnd = 6.dp))
+                .background(Color(0xFFEFF4FF))
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("😊 Hello World! 👋", fontSize = 8.sp, color = Color(0xFF1E293B), modifier = Modifier.weight(1f), maxLines = 1)
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF6366F1)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
+                }
+            }
+        }
+
+        // Mini dark QWERTY keyboard inside phone
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                .background(Color(0xFF151C36))
+                .padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            MiniKeyRow(listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"))
+            MiniKeyRow(listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"), horizontalPad = 5)
+            MiniKeyRow(listOf("⬆", "z", "x", "c", "v", "b", "n", "m", "⌫"))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                MiniKeyChip("?123", Modifier.weight(1.3f), Color(0xFF232C4B))
+                MiniKeyChip("English", Modifier.weight(3.2f), Color(0xFF2B365C))
+                MiniKeyChip("↵", Modifier.weight(1.3f), Color(0xFF0EA5E9))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniKeyRow(keys: List<String>, horizontalPad: Int = 0) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            .padding(horizontal = horizontalPad.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(26.dp)
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        keys.forEach { k ->
+            MiniKeyChip(k, Modifier.weight(1f), Color(0xFF242E4F))
+        }
+    }
+}
+
+@Composable
+private fun MiniKeyChip(label: String, modifier: Modifier, bg: Color) {
+    Box(
+        modifier = modifier
+            .height(15.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 7.sp, maxLines = 1, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun PastelFeatureCard(
+    modifier: Modifier,
+    title: String,
+    subtitle: String,
+    gradientColors: List<Color>,
+    badgeColor: Color,
+    iconTint: Color,
+    icon: ImageVector? = null,
+    badgeText: String? = null,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .height(142.dp)
+            .shadow(4.dp, RoundedCornerShape(20.dp), ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(gradientColors))
+            .clickable(onClick = onClick)
+            .padding(14.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(badgeColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (icon != null) {
+                        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
+                    } else if (badgeText != null) {
+                        Text(badgeText, color = iconTint, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.55f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = Color(0xFF1F2937),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+
+            Spacer(Modifier.weight(1f))
+
+            Text(
+                text = title,
+                color = Color(0xFF111827),
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = Color(0xFF374151),
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                maxLines = 2
             )
         }
+    }
+}
+
+@Composable
+private fun GlowingDiamondGraphic(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // Glowing orbital ring
+        drawOval(
+            brush = Brush.linearGradient(listOf(Color(0xFFF472B6), Color(0xFF38BDF8), Color(0xFFE879F9))),
+            topLeft = Offset(w * 0.04f, h * 0.34f),
+            size = androidx.compose.ui.geometry.Size(w * 0.92f, h * 0.44f),
+            style = Stroke(width = 3.5f)
+        )
+
+        // Outer faceted diamond silhouette
+        val diamond = Path().apply {
+            moveTo(w * 0.28f, h * 0.16f)
+            lineTo(w * 0.72f, h * 0.16f)
+            lineTo(w * 0.88f, h * 0.38f)
+            lineTo(w * 0.50f, h * 0.86f)
+            lineTo(w * 0.12f, h * 0.38f)
+            close()
+        }
+        drawPath(
+            path = diamond,
+            brush = Brush.linearGradient(
+                listOf(Color(0xFFBAE6FD), Color(0xFF38BDF8), Color(0xFF2563EB))
+            )
+        )
+
+        // Highlight facet
+        val topFacet = Path().apply {
+            moveTo(w * 0.28f, h * 0.16f)
+            lineTo(w * 0.72f, h * 0.16f)
+            lineTo(w * 0.50f, h * 0.38f)
+            close()
+        }
+        drawPath(path = topFacet, color = Color(0xFFE0F2FE).copy(alpha = 0.85f))
+
+        // Center sparkle facet
+        val centerFacet = Path().apply {
+            moveTo(w * 0.32f, h * 0.38f)
+            lineTo(w * 0.68f, h * 0.38f)
+            lineTo(w * 0.50f, h * 0.86f)
+            close()
+        }
+        drawPath(path = centerFacet, color = Color(0xFF60A5FA).copy(alpha = 0.65f))
+    }
+}
+
+@Composable
+private fun BottomNavItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val activeColor = Color(0xFF6D28D9)
+    val inactiveColor = Color(0xFF475569)
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) activeColor else inactiveColor,
+            modifier = Modifier.size(23.dp)
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = if (selected) activeColor else inactiveColor,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .width(34.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) activeColor else Color.Transparent)
+        )
     }
 }

@@ -28,6 +28,8 @@ import android.view.inputmethod.ExtractedTextRequest
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.nox.keyboard.data.ClipboardStore
 import com.nox.keyboard.data.KeyboardLayoutId
 import com.nox.keyboard.data.NoxPreferencesRepository
@@ -177,6 +179,21 @@ class NoxInputMethodService : InputMethodService(),
         root.addView(kb)
         root.addView(host)
 
+        val density = resources.displayMetrics.density
+        val extraClearancePx = (16f * density).toInt() // ~2 suta clearance above system navigation bar
+        val fallbackNavBarPx = getSystemNavBarHeightPx()
+        root.setPadding(0, 0, 0, fallbackNavBarPx + extraClearancePx)
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val sysBars = insets.getInsets(
+                WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val navBottom = if (sysBars.bottom > 0) sysBars.bottom else getSystemNavBarHeightPx()
+            v.setPadding(0, 0, 0, navBottom + extraClearancePx)
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
+
         rootContainer = root
         topStrip = strip
         keyboardView = kb
@@ -185,6 +202,11 @@ class NoxInputMethodService : InputMethodService(),
         palette = NoxThemeCatalog.resolve(this, settings)
         refreshKeyboardUi()
         return root
+    }
+
+    private fun getSystemNavBarHeightPx(): Int {
+        val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (resId > 0) resources.getDimensionPixelSize(resId) else (24f * resources.displayMetrics.density).toInt()
     }
 
     override fun onComputeInsets(outInsets: Insets) {
@@ -612,6 +634,9 @@ class NoxInputMethodService : InputMethodService(),
                 ToolPanelType.NONE -> Unit
             }
         }
+        rootContainer?.setBackgroundColor(palette.keyboardBg)
+        @Suppress("DEPRECATION")
+        runCatching { window?.window?.navigationBarColor = palette.keyboardBg }
         topStrip?.applyTheme(palette, activePanel)
         updateSuggestions()
     }
@@ -683,6 +708,9 @@ class NoxInputMethodService : InputMethodService(),
             showNumberRow = settings.numberRow,
             actionLabel = editorActionLabel
         )
+        rootContainer?.setBackgroundColor(palette.keyboardBg)
+        @Suppress("DEPRECATION")
+        runCatching { window?.window?.navigationBarColor = palette.keyboardBg }
         topStrip?.applyTheme(palette, activePanel)
         keyboardView?.updateState(
             newRows = rows,

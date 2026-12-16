@@ -56,7 +56,7 @@ class TopStripView(context: Context) : FrameLayout(context) {
     }
 
     init {
-        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (40 * density).toInt())
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (44 * density).toInt())
         addView(toolbarRow)
         addView(suggestionsRow)
         rebuildToolbar()

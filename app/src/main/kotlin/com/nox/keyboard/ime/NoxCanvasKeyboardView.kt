@@ -117,6 +117,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         settings = newSettings
         capsLocked = isCapsLocked
         bgBitmap = backgroundBitmap
+        applyFontStyle(newSettings.fontStyle)
         if (rowCountChanged) {
             requestLayout()
         }
@@ -124,12 +125,24 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    private fun applyFontStyle(style: String) {
+        val tf = when (style) {
+            "bold" -> Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            "serif" -> Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+            "monospace" -> Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+            "italic" -> Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+            else -> Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        labelPaint.typeface = tf
+        spacePaint.typeface = tf
+    }
+
     fun getCalculatedHeightPx(): Int {
         val rowCount = rows.size.coerceAtLeast(4)
         val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val baseRowDp = if (isLandscape) 40f else 52f
+        val baseRowDp = if (isLandscape) 46f else 62f
         val scaledRowDp = baseRowDp * (settings.heightScalePercent / 100f)
-        val extraPaddingDp = 12f
+        val extraPaddingDp = 16f
         return ((rowCount * scaledRowDp + extraPaddingDp) * density).toInt()
     }
 
@@ -229,11 +242,11 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             // Corner hint label (top-right)
             if (settings.showHintLabels && spec.hint.isNotEmpty()) {
                 hintPaint.color = palette.hintText
-                hintPaint.textSize = 9.5f * density
+                hintPaint.textSize = 10.5f * density
                 canvas.drawText(
                     spec.hint,
-                    r.right - 4f * density,
-                    r.top + 11.5f * density,
+                    r.right - 4.5f * density,
+                    r.top + 12.5f * density,
                     hintPaint
                 )
             }
@@ -246,15 +259,15 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             }
             if (spec.action == KeyAction.SPACE) {
                 spacePaint.color = palette.hintText
-                spacePaint.textSize = 13f * density
+                spacePaint.textSize = 14f * density
                 val baseY = r.centerY() - (spacePaint.descent() + spacePaint.ascent()) / 2f
                 canvas.drawText(spec.label, r.centerX(), baseY, spacePaint)
             } else {
                 labelPaint.color = textColor
                 labelPaint.textSize = when {
-                    spec.label.length >= 3 -> 13.5f * density
-                    spec.isFunctional -> 18f * density
-                    else -> 20.5f * density
+                    spec.label.length >= 3 -> 14.5f * density
+                    spec.isFunctional -> 19.5f * density
+                    else -> 22.5f * density
                 }
                 val baseY = r.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
                 canvas.drawText(spec.label, r.centerX(), baseY, labelPaint)

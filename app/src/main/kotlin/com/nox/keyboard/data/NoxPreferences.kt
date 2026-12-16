@@ -62,7 +62,8 @@ data class NoxSettings(
     val nextWordPrediction: Boolean = true,
     val learnUserWords: Boolean = true,
     val clipboardEnabled: Boolean = true,
-    val clipboardRetentionHours: Int = 24
+    val clipboardRetentionHours: Int = 24,
+    val fontStyle: String = "default"
 ) {
     fun enabledLayouts(): List<KeyboardLayoutId> {
         val list = mutableListOf<KeyboardLayoutId>()
@@ -106,6 +107,7 @@ class NoxPreferencesRepository(private val context: Context) {
         val LEARN_USER_WORDS = booleanPreferencesKey("learn_user_words")
         val CLIPBOARD_ENABLED = booleanPreferencesKey("clipboard_enabled")
         val CLIPBOARD_RETENTION_HOURS = intPreferencesKey("clipboard_retention_hours")
+        val FONT_STYLE = stringPreferencesKey("font_style")
     }
 
     val settingsFlow: Flow<NoxSettings> = context.noxDataStore.data.map { p ->
@@ -138,7 +140,8 @@ class NoxPreferencesRepository(private val context: Context) {
             nextWordPrediction = p[Keys.NEXT_WORD_PREDICTION] ?: true,
             learnUserWords = p[Keys.LEARN_USER_WORDS] ?: true,
             clipboardEnabled = p[Keys.CLIPBOARD_ENABLED] ?: true,
-            clipboardRetentionHours = p[Keys.CLIPBOARD_RETENTION_HOURS] ?: 24
+            clipboardRetentionHours = p[Keys.CLIPBOARD_RETENTION_HOURS] ?: 24,
+            fontStyle = p[Keys.FONT_STYLE] ?: "default"
         )
     }
 
