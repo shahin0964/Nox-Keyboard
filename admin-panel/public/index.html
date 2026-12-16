@@ -86,7 +86,17 @@
       <!-- THEMES TAB -->
       <div id="tab-themes">
         <div class="card">
-          <h3 style="font-size:15px;">Publish Live Cloud Theme</h3>
+          <h3 style="font-size:15px;">Upload Theme File (.json / .noxtheme)</h3>
+          <p style="font-size:12px;color:var(--muted);margin-top:4px;">Select a single theme JSON or a multi-theme pack JSON file to publish instantly to all Nox Keyboard users.</p>
+          <input id="themeFileInput" type="file" accept=".json,.noxtheme,application/json" style="margin-top:10px;width:100%;font-size:13px;color:var(--text);" onchange="handleThemeFileSelect(event)" />
+          <div id="uploadPreviewBox" class="hidden" style="margin-top:10px;padding:10px;border-radius:12px;background:var(--card2);border:1px solid var(--border);font-size:12.5px;"></div>
+          <div style="margin-top:10px;">
+            <button id="uploadThemeBtn" class="btn hidden" style="width:100%;" onclick="uploadParsedThemeFile()">Upload &amp; Publish Theme File</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="font-size:15px;">Or Create Theme Manually</h3>
           <div class="grid2">
             <div>
               <label>Theme Name</label>
@@ -215,6 +225,53 @@
 
   <script>
     let token = localStorage.getItem('nox_admin_token') || '';
+    let parsedUploadPayload = null;
+
+    function handleThemeFileSelect(ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const json = JSON.parse(String(reader.result || ''));
+          const arr = Array.isArray(json) ? json : (Array.isArray(json.themes) ? json.themes : [json]);
+          const valid = arr.filter(x => x && x.name);
+          if (!valid.length) throw new Error('JSON must contain a theme "name" field');
+          parsedUploadPayload = { themes: valid };
+          const box = document.getElementById('uploadPreviewBox');
+          box.innerHTML = 'Ready to publish <strong>' + valid.length + '</strong> theme(s): ' + valid.map(t => t.name).join(', ');
+          box.classList.remove('hidden');
+          document.getElementById('uploadThemeBtn').classList.remove('hidden');
+        } catch (e) {
+          parsedUploadPayload = null;
+          showMsg('Invalid theme JSON: ' + e.message, false);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    async function uploadParsedThemeFile() {
+      if (!parsedUploadPayload) return;
+      try {
+        const res = await api('/api/admin/themes', 'POST', parsedUploadPayload);
+        parsedUploadPayload = null;
+        document.getElementById('themeFileInput').value = '';
+        document.getElementById('uploadPreviewBox').classList.add('hidden');
+        document.getElementById('uploadThemeBtn').classList.add('hidden');
+        showMsg('Uploaded & published ' + (res.added || 1) + ' theme(s) live!');
+        await loadThemes();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    function downloadThemeJson(themeObj) {
+      const blob = new Blob([JSON.stringify(themeObj, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = (themeObj.id || 'nox_theme') + '.noxtheme.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
 
     function showMsg(text, ok = true) {
       const el = document.getElementById('statusMsg');
@@ -310,7 +367,10 @@
               <span class="badge ${t.isPro ? '' : 'free'}">${t.isPro ? 'PRO' : 'FREE'}</span>
               <div style="font-size:12px;color:var(--muted);margin-top:3px;">Effect: ${t.animatedStyle || 'Static 3D'} • ID: ${t.id}</div>
             </div>
-            <button class="btn danger small" onclick="deleteTheme('${t.id}')">Delete</button>
+            <div style="display:flex;gap:6px;">
+              <button class="btn secondary small" onclick='downloadThemeJson(${JSON.stringify(t)})'>.json</button>
+              <button class="btn danger small" onclick="deleteTheme('${t.id}')">Delete</button>
+            </div>
           `;
           list.appendChild(div);
         });

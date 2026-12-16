@@ -1,6 +1,32 @@
 import { requireAdmin } from '../_auth.js';
 import { getThemes, saveThemes } from '../_store.js';
 
+function normalizeTheme(body, idx = 0) {
+  const name = String(body.name || '').trim();
+  if (!name) return null;
+  const id = String(body.id || `cloud_${Date.now()}_${idx}`).replace(/[^a-zA-Z0-9_-]/g, '');
+  return {
+    id: id.startsWith('cloud_') ? id : `cloud_${id}`,
+    name,
+    isPro: Boolean(body.isPro),
+    keyboardBg: String(body.keyboardBg || '#0B1024'),
+    topBarBg: String(body.topBarBg || body.keyboardBg || '#0E1530'),
+    keyBg: String(body.keyBg || '#1D274D'),
+    keyPressedBg: String(body.keyPressedBg || body.actionKeyBg || '#3B82F6'),
+    functionalKeyBg: String(body.functionalKeyBg || body.keyBg || '#161E3D'),
+    actionKeyBg: String(body.actionKeyBg || '#06B6D4'),
+    actionKeyText: String(body.actionKeyText || '#FFFFFF'),
+    keyText: String(body.keyText || '#F8FAFC'),
+    hintText: String(body.hintText || '#93C5FD'),
+    dividerColor: String(body.dividerColor || body.actionKeyBg || '#38BDF8'),
+    isDark: body.isDark !== false,
+    is3d: body.is3d !== false,
+    isPure3dGlossy: body.isPure3dGlossy !== false,
+    animatedStyle: body.animatedStyle ? String(body.animatedStyle) : null,
+    createdAt: Date.now()
+  };
+}
+
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (!requireAdmin(req, res)) return;
@@ -12,36 +38,25 @@ export default async function handler(req, res) {
 
   if (req.method === 'POST') {
     const body = req.body || {};
-    const name = String(body.name || '').trim();
-    if (!name) return res.status(400).json({ error: 'Theme name is required' });
+    const incomingRaw = Array.isArray(body)
+      ? body
+      : Array.isArray(body.themes)
+        ? body.themes
+        : [body];
 
-    const id = String(body.id || `cloud_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
-    const theme = {
-      id,
-      name,
-      isPro: Boolean(body.isPro),
-      keyboardBg: String(body.keyboardBg || '#0B1024'),
-      topBarBg: String(body.topBarBg || '#0E1530'),
-      keyBg: String(body.keyBg || '#1D274D'),
-      keyPressedBg: String(body.keyPressedBg || '#3B82F6'),
-      functionalKeyBg: String(body.functionalKeyBg || '#161E3D'),
-      actionKeyBg: String(body.actionKeyBg || '#06B6D4'),
-      actionKeyText: String(body.actionKeyText || '#FFFFFF'),
-      keyText: String(body.keyText || '#F8FAFC'),
-      hintText: String(body.hintText || '#93C5FD'),
-      dividerColor: String(body.dividerColor || '#38BDF8'),
-      isDark: body.isDark !== false,
-      is3d: body.is3d !== false,
-      isPure3dGlossy: body.isPure3dGlossy !== false,
-      animatedStyle: body.animatedStyle ? String(body.animatedStyle) : null,
-      createdAt: Date.now()
-    };
+    const normalized = incomingRaw
+      .map((item, idx) => normalizeTheme(item || {}, idx))
+      .filter(Boolean);
 
-    const themes = await getThemes();
-    const filtered = themes.filter((t) => t.id !== id);
-    filtered.unshift(theme);
-    await saveThemes(filtered);
-    return res.status(200).json({ ok: true, theme, themes: filtered });
+    if (normalized.length === 0) {
+      return res.status(400).json({ error: 'Valid theme name is required' });
+    }
+
+    const existing = await getThemes();
+    const incomingIds = new Set(normalized.map((t) => t.id));
+    const merged = [...normalized, ...existing.filter((t) => !incomingIds.has(t.id))];
+    await saveThemes(merged);
+    return res.status(200).json({ ok: true, added: normalized.length, themes: merged });
   }
 
   if (req.method === 'DELETE') {
