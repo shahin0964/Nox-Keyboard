@@ -79,10 +79,11 @@ class AiAssistantPanelView(
         }
         addView(disclosure)
 
+        val aiResult = state.result
         when {
             state.isProcessing -> renderProcessing(state, palette)
-            state.result is AiWritingResult.Success -> renderSuccessResult(state.result, palette)
-            state.result != null -> renderStatusMessage(state.result, palette)
+            aiResult is AiWritingResult.Success -> renderSuccessResult(aiResult, palette)
+            aiResult != null -> renderStatusMessage(aiResult, palette)
             else -> renderActionGrid(palette)
         }
     }

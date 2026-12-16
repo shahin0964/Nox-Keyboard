@@ -117,8 +117,9 @@ class VoiceTypingPanelView(
         addView(disclosureView)
 
         // Live partial transcript or error message
+        val voiceError = state.error
         val previewText = when {
-            state.error != null -> state.error.userMessage
+            voiceError != null -> voiceError.userMessage
             state.partialTranscript.isNotEmpty() -> state.partialTranscript
             else -> ""
         }

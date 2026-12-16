@@ -278,11 +278,12 @@ class EmojiMediaPanelView(
             return
         }
 
+        val mediaResult = state.mediaResult
         when {
             state.isMediaLoading -> {
                 container.addView(buildEmptyMessage("Loading ${kind.name} results…", palette))
             }
-            state.mediaResult is MediaResult.DisabledByPrivacy -> {
+            mediaResult is MediaResult.DisabledByPrivacy -> {
                 container.addView(
                     buildEmptyMessage(
                         "Online ${kind.name} search is OFF for privacy. Enable it in Nox Keyboard Settings to query Tenor.",
@@ -290,7 +291,7 @@ class EmojiMediaPanelView(
                     ),
                 )
             }
-            state.mediaResult is MediaResult.ProviderNotConfigured -> {
+            mediaResult is MediaResult.ProviderNotConfigured -> {
                 container.addView(
                     buildEmptyMessage(
                         "Tenor media provider API key is not configured yet. Emoji & Kaomoji work fully offline.",
@@ -298,15 +299,15 @@ class EmojiMediaPanelView(
                     ),
                 )
             }
-            state.mediaResult is MediaResult.NetworkError -> {
-                container.addView(buildEmptyMessage(state.mediaResult.message, palette))
+            mediaResult is MediaResult.NetworkError -> {
+                container.addView(buildEmptyMessage(mediaResult.message, palette))
                 val retryBtn = buildTabChip("Retry", true, palette) {
                     callbacks.onRetryMediaLoad(kind)
                 }
                 container.addView(retryBtn)
             }
-            state.mediaResult is MediaResult.Success -> {
-                val items = state.mediaResult.items.ifEmpty { state.recentMedia }
+            mediaResult is MediaResult.Success -> {
+                val items = mediaResult.items.ifEmpty { state.recentMedia }
                 if (items.isEmpty()) {
                     container.addView(buildEmptyMessage("No ${kind.name} items found.", palette))
                 } else {
