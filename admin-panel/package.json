@@ -1,0 +1,7 @@
+{
+  "name": "nox-keyboard-admin-panel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Private Vercel Admin Panel & Cloud Theme/Pro API for Nox Keyboard (com.nox.keyboard)"
+}

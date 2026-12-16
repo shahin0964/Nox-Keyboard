@@ -55,6 +55,7 @@ jobs:
       - name: Build Production Release AAB only
         env:
           GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
+          CLOUD_API_URL: ${{ secrets.CLOUD_API_URL }}
         run: gradle bundleRelease --no-daemon
 
       - name: Locate AAB file

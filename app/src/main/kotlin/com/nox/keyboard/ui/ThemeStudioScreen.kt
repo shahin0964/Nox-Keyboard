@@ -37,13 +37,17 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +73,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.nox.keyboard.data.CloudThemeRepository
 import com.nox.keyboard.data.NoxPreferencesRepository
 import com.nox.keyboard.data.NoxSettings
 import com.nox.keyboard.data.NoxThemeCatalog
@@ -91,6 +96,17 @@ fun ThemeStudioScreen(
     var pendingThemeId by remember(settings.themeId) { mutableStateOf(settings.themeId) }
     var showAllThemes by remember { mutableStateOf(false) }
     var appliedNotice by remember { mutableStateOf(false) }
+    var cloudThemes by remember { mutableStateOf(CloudThemeRepository.loadCachedConfig(context).themes) }
+    var isProUnlocked by remember { mutableStateOf(CloudThemeRepository.isProUnlocked(context)) }
+    var showRedeemDialog by remember { mutableStateOf(false) }
+    var redeemCodeInput by remember { mutableStateOf("") }
+    var redeemStatus by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        CloudThemeRepository.syncFromCloud(context).onSuccess { snap ->
+            cloudThemes = snap.themes
+        }
+    }
 
     val previewSettings = remember(settings, pendingThemeId) {
         settings.copy(themeId = pendingThemeId)
@@ -130,11 +146,23 @@ fun ThemeStudioScreen(
     )
 
     val pure3dGlossyCards = listOf(
+        VisualThemeCard("pure3d_spider", "Spider-Verse 3D", Color(0xFFE11D48), NoxThemeCatalog.spiderVerse3d, is3dAnimated = true),
+        VisualThemeCard("pure3d_matrix", "Galaxy Matrix 3D", Color(0xFF10B981), NoxThemeCatalog.galaxyMatrix3d, is3dAnimated = true),
+        VisualThemeCard("pure3d_sakura", "Sakura Breeze 3D", Color(0xFFEC4899), NoxThemeCatalog.sakuraBreeze3d, is3dAnimated = true),
+        VisualThemeCard("pure3d_lightning", "Lightning Storm 3D", Color(0xFF38BDF8), NoxThemeCatalog.lightningStorm3d, is3dAnimated = true),
         VisualThemeCard("pure3d_crystal", "3D Crystal Glass", Color(0xFF38BDF8), NoxThemeCatalog.pure3dCrystal, is3dAnimated = true),
         VisualThemeCard("pure3d_gold", "3D Liquid Gold", Color(0xFFFBBF24), NoxThemeCatalog.pure3dGold, is3dAnimated = true),
         VisualThemeCard("pure3d_ruby", "3D Ruby Gloss", Color(0xFFEC4899), NoxThemeCatalog.pure3dRuby, is3dAnimated = true),
         VisualThemeCard("pure3d_pearl", "3D Pearl Frost", Color(0xFF93C5FD), NoxThemeCatalog.pure3dPearl, is3dAnimated = true)
-    )
+    ) + cloudThemes.map { ct ->
+        VisualThemeCard(
+            id = ct.palette.id,
+            name = if (ct.isPro && !isProUnlocked) "${ct.palette.name} (PRO)" else ct.palette.name,
+            dotColor = Color(ct.palette.actionKeyBg),
+            palette = ct.palette,
+            is3dAnimated = ct.palette.animatedStyle != null
+        )
+    }
     val animated3dCards = listOf(
         VisualThemeCard("anim_aurora", "3D Neon Aurora", Color(0xFF22D3EE), NoxThemeCatalog.neonAurora3d, is3dAnimated = true),
         VisualThemeCard("anim_cyber", "3D Cyber Pulse", Color(0xFFE879F9), NoxThemeCatalog.cyberPulse3d, is3dAnimated = true),
@@ -290,6 +318,7 @@ fun ThemeStudioScreen(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             pair.forEach { card ->
                                 val selected = pendingThemeId == card.id
+                                val isLockedPro = cloudThemes.any { it.palette.id == card.id && it.isPro } && !isProUnlocked
                                 Column(
                                     modifier = Modifier.weight(1f),
                                     horizontalAlignment = Alignment.CenterHorizontally
@@ -299,8 +328,13 @@ fun ThemeStudioScreen(
                                         selected = selected,
                                         is3dBadge = true,
                                         onClick = {
-                                            pendingThemeId = card.id
-                                            appliedNotice = false
+                                            if (isLockedPro) {
+                                                redeemStatus = ""
+                                                showRedeemDialog = true
+                                            } else {
+                                                pendingThemeId = card.id
+                                                appliedNotice = false
+                                            }
                                         }
                                     )
                                     Spacer(Modifier.height(6.dp))
@@ -317,7 +351,54 @@ fun ThemeStudioScreen(
                                     }
                                 }
                             }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
+                    }
+
+                    if (showRedeemDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showRedeemDialog = false },
+                            title = { Text("Unlock Nox Pro", fontWeight = FontWeight.Bold) },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Enter your Nox Pro Redeem Code to unlock all Pro Cloud Themes.", fontSize = 13.sp)
+                                    OutlinedTextField(
+                                        value = redeemCodeInput,
+                                        onValueChange = { redeemCodeInput = it },
+                                        singleLine = true,
+                                        label = { Text("Redeem Code (e.g. NOX-PRO-XXXX)") }
+                                    )
+                                    if (redeemStatus.isNotBlank()) {
+                                        Text(redeemStatus, color = Color(0xFF0EA5E9), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        redeemStatus = "Checking code…"
+                                        CloudThemeRepository.redeemProCode(context, redeemCodeInput)
+                                            .onSuccess { msg ->
+                                                isProUnlocked = true
+                                                redeemStatus = msg
+                                                showRedeemDialog = false
+                                            }
+                                            .onFailure { err ->
+                                                redeemStatus = err.message ?: "Invalid code"
+                                            }
+                                    }
+                                }) {
+                                    Text("Redeem")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showRedeemDialog = false }) {
+                                    Text("Cancel")
+                                }
+                            }
+                        )
                     }
 
                     // 3D Animated Themes Section

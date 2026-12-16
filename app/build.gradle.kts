@@ -24,6 +24,8 @@ android {
         versionName = project.property("NOX_VERSION_NAME") as String
         val giphyKey = (System.getenv("GIPHY_API_KEY") ?: "").replace("\"", "")
         buildConfigField("String", "GIPHY_API_KEY", "\"$giphyKey\"")
+        val cloudApiUrl = (System.getenv("CLOUD_API_URL") ?: "").replace("\"", "")
+        buildConfigField("String", "CLOUD_API_URL", "\"$cloudApiUrl\"")
     }
 
     signingConfigs {

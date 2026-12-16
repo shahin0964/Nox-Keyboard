@@ -496,7 +496,14 @@ object NoxThemeCatalog {
             "ocean" -> oceanBlue
             "material_you" -> resolveDynamic(context, isNight)
             "custom" -> buildCustom(settings)
-            else -> if (isNight) midnight else classicLight
+            else -> {
+                if (settings.themeId.startsWith("cloud_")) {
+                    CloudThemeRepository.findCachedThemeById(context, settings.themeId)
+                        ?: if (isNight) midnight else classicLight
+                } else {
+                    if (isNight) midnight else classicLight
+                }
+            }
         }
         return base.copy(keyBorders = settings.keyBorders)
     }

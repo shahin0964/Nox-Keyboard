@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nox Keyboard — Private Admin Panel</title>
+  <style>
+    :root {
+      --bg: #080b16;
+      --card: #12172a;
+      --card2: #192038;
+      --border: #263154;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #6366f1;
+      --accent2: #06b6d4;
+      --danger: #ef4444;
+      --ok: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: radial-gradient(circle at top right, #1e1b4b 0%, var(--bg) 55%); color: var(--text); min-height: 100vh; padding: 16px; }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    .header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-radius: 20px; background: linear-gradient(135deg, #4f46e5, #06b6d4); margin-bottom: 16px; }
+    .header h1 { font-size: 18px; font-weight: 800; }
+    .header small { opacity: .88; font-size: 12px; display: block; }
+    .btn { border: 0; border-radius: 999px; padding: 10px 18px; font-weight: 700; font-size: 13px; cursor: pointer; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+    .btn.secondary { background: var(--card2); border: 1px solid var(--border); color: var(--text); }
+    .btn.danger { background: var(--danger); }
+    .btn.small { padding: 6px 12px; font-size: 12px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 16px; margin-bottom: 14px; }
+    .tabs { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 14px; }
+    .tab { flex: 1; text-align: center; padding: 10px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted); font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
+    .tab.active { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; border-color: transparent; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 5px; font-weight: 600; }
+    input[type="text"], input[type="password"], input[type="number"], select, textarea {
+      width: 100%; background: var(--card2); border: 1px solid var(--border); color: var(--text);
+      padding: 10px 12px; border-radius: 12px; font-size: 14px; outline: none;
+    }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    .color-row { display: flex; align-items: center; gap: 8px; background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 6px 10px; }
+    .color-row input[type="color"] { width: 32px; height: 28px; border: 0; background: none; cursor: pointer; }
+    .pill-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card2); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; margin-top: 8px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: #f59e0b; color: #111; margin-left: 6px; }
+    .badge.free { background: var(--ok); color: #052e16; }
+    .preview-kb { border-radius: 16px; padding: 10px; margin-top: 12px; border: 1px solid rgba(255,255,255,.15); }
+    .preview-row { display: flex; gap: 5px; margin-bottom: 5px; justify-content: center; }
+    .preview-key { flex: 1; text-align: center; padding: 8px 0; border-radius: 8px; font-weight: 700; font-size: 12px; }
+    .msg { padding: 10px 14px; border-radius: 12px; font-size: 13px; margin-bottom: 12px; display: none; }
+    .msg.ok { display: block; background: rgba(16,185,129,.18); border: 1px solid var(--ok); color: #a7f3d0; }
+    .msg.err { display: block; background: rgba(239,68,68,.18); border: 1px solid var(--danger); color: #fecaca; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <h1>Nox Keyboard Admin</h1>
+        <small>com.nox.keyboard • Live Themes &amp; Pro Control</small>
+      </div>
+      <button id="logoutBtn" class="btn secondary small hidden" onclick="logout()">Logout</button>
+    </div>
+
+    <div id="statusMsg" class="msg"></div>
+
+    <!-- LOGIN VIEW -->
+    <div id="loginCard" class="card">
+      <h2 style="font-size:17px;margin-bottom:6px;">Private Admin Login</h2>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">Only the owner with the Vercel <code>ADMIN_PASSWORD</code> can access this panel.</p>
+      <label>Admin Password</label>
+      <input id="adminPass" type="password" placeholder="Enter your secret admin password" />
+      <div style="margin-top:14px;">
+        <button class="btn" style="width:100%;" onclick="login()">Unlock Admin Panel</button>
+      </div>
+    </div>
+
+    <!-- DASHBOARD VIEW -->
+    <div id="dashboard" class="hidden">
+      <div class="tabs">
+        <div class="tab active" onclick="switchTab('themes', this)">Themes</div>
+        <div class="tab" onclick="switchTab('codes', this)">Pro Codes</div>
+        <div class="tab" onclick="switchTab('notice', this)">Notice Banner</div>
+      </div>
+
+      <!-- THEMES TAB -->
+      <div id="tab-themes">
+        <div class="card">
+          <h3 style="font-size:15px;">Publish Live Cloud Theme</h3>
+          <div class="grid2">
+            <div>
+              <label>Theme Name</label>
+              <input id="tName" type="text" placeholder="e.g. Neon Dragon 3D" />
+            </div>
+            <div>
+              <label>3D Animation Effect</label>
+              <select id="tAnim">
+                <option value="">None (Static 3D)</option>
+                <option value="spider">Spider-Verse Web + Spiders</option>
+                <option value="matrix">Galaxy Matrix Rain</option>
+                <option value="sakura">Sakura Petals</option>
+                <option value="lightning">Lightning Storm</option>
+                <option value="aurora">Neon Aurora</option>
+                <option value="crystal">Crystal Glass</option>
+                <option value="gold">Liquid Gold</option>
+                <option value="ruby">Ruby Gloss</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid3" style="margin-top:6px;">
+            <div>
+              <label>Keyboard BG</label>
+              <div class="color-row"><input id="tBg" type="color" value="#0b1024" oninput="renderPreview()" /><span id="tBgHex">#0b1024</span></div>
+            </div>
+            <div>
+              <label>Key Color</label>
+              <div class="color-row"><input id="tKey" type="color" value="#1d274d" oninput="renderPreview()" /><span id="tKeyHex">#1d274d</span></div>
+            </div>
+            <div>
+              <label>Accent / Action</label>
+              <div class="color-row"><input id="tAccent" type="color" value="#06b6d4" oninput="renderPreview()" /><span id="tAccHex">#06b6d4</span></div>
+            </div>
+          </div>
+
+          <div class="grid2" style="margin-top:6px;">
+            <div>
+              <label>Key Text Color</label>
+              <div class="color-row"><input id="tText" type="color" value="#f8fafc" oninput="renderPreview()" /><span id="tTextHex">#f8fafc</span></div>
+            </div>
+            <div>
+              <label>Access Tier</label>
+              <select id="tPro">
+                <option value="false">Free (All Users)</option>
+                <option value="true">Pro Membership Only</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="kbPreview" class="preview-kb">
+            <div class="preview-row">
+              <div class="preview-key">Q</div><div class="preview-key">W</div><div class="preview-key">E</div><div class="preview-key">R</div><div class="preview-key">T</div><div class="preview-key">Y</div>
+            </div>
+            <div class="preview-row">
+              <div class="preview-key" style="flex:2;">?123</div>
+              <div class="preview-key" style="flex:4;">Nox Keyboard</div>
+              <div class="preview-key action" style="flex:2;">↵</div>
+            </div>
+          </div>
+
+          <div style="margin-top:14px;">
+            <button class="btn" style="width:100%;" onclick="publishTheme()">Publish Theme to All Users</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="font-size:15px;">Published Cloud Themes (<span id="themeCount">0</span>)</h3>
+          <div id="themeList"></div>
+        </div>
+      </div>
+
+      <!-- PRO CODES TAB -->
+      <div id="tab-codes" class="hidden">
+        <div class="card">
+          <h3 style="font-size:15px;">Generate Pro Redeem Code</h3>
+          <div class="grid3">
+            <div>
+              <label>Plan</label>
+              <select id="cPlan">
+                <option value="monthly">Monthly (30d)</option>
+                <option value="yearly">Yearly (365d)</option>
+                <option value="lifetime">Lifetime</option>
+              </select>
+            </div>
+            <div>
+              <label>Max Uses</label>
+              <input id="cMax" type="number" value="1" min="1" max="500" />
+            </div>
+            <div>
+              <label>Custom Code (Optional)</label>
+              <input id="cCode" type="text" placeholder="Auto NOX-PRO-..." />
+            </div>
+          </div>
+          <div style="margin-top:14px;">
+            <button class="btn" style="width:100%;" onclick="createCode()">Generate Redeem Code</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="font-size:15px;">Active Redeem Codes (<span id="codeCount">0</span>)</h3>
+          <div id="codeList"></div>
+        </div>
+      </div>
+
+      <!-- NOTICE TAB -->
+      <div id="tab-notice" class="hidden">
+        <div class="card">
+          <h3 style="font-size:15px;">App Home Notice Banner</h3>
+          <label>Banner Status</label>
+          <select id="nEnabled">
+            <option value="false">Disabled (Hidden)</option>
+            <option value="true">Enabled (Visible in Nox Keyboard Home)</option>
+          </select>
+          <label>Title</label>
+          <input id="nTitle" type="text" placeholder="e.g. New Spider-Verse 3D Theme Live!" />
+          <label>Message</label>
+          <textarea id="nMsg" rows="3" placeholder="Short announcement shown to users..."></textarea>
+          <div style="margin-top:14px;">
+            <button class="btn" style="width:100%;" onclick="saveNotice()">Save Notice Banner</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let token = localStorage.getItem('nox_admin_token') || '';
+
+    function showMsg(text, ok = true) {
+      const el = document.getElementById('statusMsg');
+      el.textContent = text;
+      el.className = 'msg ' + (ok ? 'ok' : 'err');
+      setTimeout(() => { el.className = 'msg'; }, 4000);
+    }
+
+    function renderPreview() {
+      const bg = document.getElementById('tBg').value;
+      const key = document.getElementById('tKey').value;
+      const acc = document.getElementById('tAccent').value;
+      const txt = document.getElementById('tText').value;
+      document.getElementById('tBgHex').textContent = bg;
+      document.getElementById('tKeyHex').textContent = key;
+      document.getElementById('tAccHex').textContent = acc;
+      document.getElementById('tTextHex').textContent = txt;
+      const box = document.getElementById('kbPreview');
+      box.style.background = bg;
+      box.querySelectorAll('.preview-key').forEach(k => {
+        if (k.classList.contains('action')) {
+          k.style.background = acc;
+          k.style.color = '#ffffff';
+        } else {
+          k.style.background = key;
+          k.style.color = txt;
+        }
+      });
+    }
+
+    function switchTab(name, tabEl) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      tabEl.classList.add('active');
+      ['themes', 'codes', 'notice'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+      });
+    }
+
+    async function api(path, method = 'GET', body = null) {
+      const opts = {
+        method,
+        headers: { 'Content-Type': 'application/json' }
+      };
+      if (token) opts.headers['Authorization'] = 'Bearer ' + token;
+      if (body) opts.body = JSON.stringify(body);
+      const res = await fetch(path, opts);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Request failed');
+      return data;
+    }
+
+    async function login() {
+      try {
+        const password = document.getElementById('adminPass').value;
+        const data = await api('/api/admin/login', 'POST', { password });
+        token = data.token;
+        localStorage.setItem('nox_admin_token', token);
+        enterDashboard();
+        showMsg(data.persistentStorage ? 'Logged in (Vercel KV connected)' : 'Logged in (Connect Vercel KV/Upstash for permanent storage)');
+      } catch (e) {
+        showMsg(e.message, false);
+      }
+    }
+
+    function logout() {
+      token = '';
+      localStorage.removeItem('nox_admin_token');
+      document.getElementById('loginCard').classList.remove('hidden');
+      document.getElementById('dashboard').classList.add('hidden');
+      document.getElementById('logoutBtn').classList.add('hidden');
+    }
+
+    async function enterDashboard() {
+      document.getElementById('loginCard').classList.add('hidden');
+      document.getElementById('dashboard').classList.remove('hidden');
+      document.getElementById('logoutBtn').classList.remove('hidden');
+      renderPreview();
+      await Promise.all([loadThemes(), loadCodes(), loadNotice()]);
+    }
+
+    async function loadThemes() {
+      try {
+        const { themes } = await api('/api/admin/themes');
+        document.getElementById('themeCount').textContent = themes.length;
+        const list = document.getElementById('themeList');
+        list.innerHTML = themes.length ? '' : '<p style="color:var(--muted);font-size:13px;margin-top:8px;">No cloud themes published yet.</p>';
+        themes.forEach(t => {
+          const div = document.createElement('div');
+          div.className = 'pill-item';
+          div.innerHTML = `
+            <div>
+              <strong>${t.name}</strong>
+              <span class="badge ${t.isPro ? '' : 'free'}">${t.isPro ? 'PRO' : 'FREE'}</span>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">Effect: ${t.animatedStyle || 'Static 3D'} • ID: ${t.id}</div>
+            </div>
+            <button class="btn danger small" onclick="deleteTheme('${t.id}')">Delete</button>
+          `;
+          list.appendChild(div);
+        });
+      } catch (e) { if (e.message.includes('Unauthorized') || e.message.includes('Session')) logout(); }
+    }
+
+    async function publishTheme() {
+      try {
+        const bg = document.getElementById('tBg').value;
+        const key = document.getElementById('tKey').value;
+        const acc = document.getElementById('tAccent').value;
+        const txt = document.getElementById('tText').value;
+        await api('/api/admin/themes', 'POST', {
+          name: document.getElementById('tName').value,
+          animatedStyle: document.getElementById('tAnim').value || null,
+          keyboardBg: bg,
+          topBarBg: bg,
+          keyBg: key,
+          functionalKeyBg: key,
+          keyPressedBg: acc,
+          actionKeyBg: acc,
+          actionKeyText: '#FFFFFF',
+          keyText: txt,
+          hintText: acc,
+          dividerColor: acc,
+          isPro: document.getElementById('tPro').value === 'true',
+          isDark: true,
+          is3d: true,
+          isPure3dGlossy: true
+        });
+        document.getElementById('tName').value = '';
+        showMsg('Theme published live to all Nox Keyboard users!');
+        await loadThemes();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function deleteTheme(id) {
+      try {
+        await api('/api/admin/themes?id=' + encodeURIComponent(id), 'DELETE');
+        showMsg('Theme removed.');
+        await loadThemes();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function loadCodes() {
+      try {
+        const { codes } = await api('/api/admin/codes');
+        document.getElementById('codeCount').textContent = codes.length;
+        const list = document.getElementById('codeList');
+        list.innerHTML = codes.length ? '' : '<p style="color:var(--muted);font-size:13px;margin-top:8px;">No redeem codes generated yet.</p>';
+        codes.forEach(c => {
+          const div = document.createElement('div');
+          div.className = 'pill-item';
+          div.innerHTML = `
+            <div>
+              <strong>${c.code}</strong>
+              <span class="badge">${c.plan.toUpperCase()}</span>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">Used: ${c.usedCount}/${c.maxUses} • ${c.active ? 'Active' : 'Exhausted'}</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn secondary small" onclick="navigator.clipboard.writeText('${c.code}');showMsg('Copied ${c.code}')">Copy</button>
+              <button class="btn danger small" onclick="deleteCode('${c.code}')">Delete</button>
+            </div>
+          `;
+          list.appendChild(div);
+        });
+      } catch (e) {}
+    }
+
+    async function createCode() {
+      try {
+        const data = await api('/api/admin/codes', 'POST', {
+          plan: document.getElementById('cPlan').value,
+          maxUses: Number(document.getElementById('cMax').value) || 1,
+          code: document.getElementById('cCode').value
+        });
+        document.getElementById('cCode').value = '';
+        showMsg('Created Pro Code: ' + data.entry.code);
+        await loadCodes();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function deleteCode(code) {
+      try {
+        await api('/api/admin/codes?code=' + encodeURIComponent(code), 'DELETE');
+        showMsg('Code deleted.');
+        await loadCodes();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function loadNotice() {
+      try {
+        const { notice } = await api('/api/admin/notice');
+        document.getElementById('nEnabled').value = String(Boolean(notice.enabled));
+        document.getElementById('nTitle').value = notice.title || '';
+        document.getElementById('nMsg').value = notice.message || '';
+      } catch (e) {}
+    }
+
+    async function saveNotice() {
+      try {
+        await api('/api/admin/notice', 'POST', {
+          enabled: document.getElementById('nEnabled').value === 'true',
+          title: document.getElementById('nTitle').value,
+          message: document.getElementById('nMsg').value
+        });
+        showMsg('Notice banner updated!');
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    if (token) enterDashboard();
+  </script>
+</body>
+</html>
