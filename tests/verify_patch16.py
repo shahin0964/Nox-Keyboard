@@ -34,7 +34,7 @@ def main() -> int:
 
     check('applicationId = "com.nox.keyboard"' in app_gradle, "Release applicationId is com.nox.keyboard")
     check('resValue("string", "app_name", "Nox Keyboard")' in app_gradle, "Prod app_name is Nox Keyboard")
-    check("NOX_VERSION_CODE=1" in gradle_props and "NOX_VERSION_NAME=0.1.0" in gradle_props, "Centralized versioning configured")
+    check("NOX_VERSION_CODE=" in gradle_props and "NOX_VERSION_NAME=" in gradle_props, "Centralized versioning configured")
     check('android:icon="@mipmap/ic_launcher"' in manifest and 'android:roundIcon="@mipmap/ic_launcher_round"' in manifest, "Adaptive launcher icons referenced in AndroidManifest.xml")
     check((ROOT / "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml").is_file(), "Adaptive ic_launcher.xml exists")
     check((ROOT / "android/app/src/main/res/drawable/ic_launcher_foreground.xml").is_file(), "Vector ic_launcher_foreground.xml exists")

@@ -74,7 +74,7 @@ jobs:
       - name: Publish GitHub Release with AAB only
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.aab.outputs.version_name }}-run-${{ github.run_number }}
+          tag_name: v${{ steps.aab.outputs.version_name }}
           name: Nox Keyboard v${{ steps.aab.outputs.version_name }} (AAB)
-          body: Signed Android App Bundle (.aab) built automatically by GitHub Actions.
+          body_path: docs/RELEASE_NOTES.md
           files: ${{ steps.aab.outputs.aab_file }}
