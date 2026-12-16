@@ -9,7 +9,9 @@ import android.inputmethodservice.InputMethodService
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import com.nox.keyboard.ai.AiActionType
@@ -70,7 +72,8 @@ class KeyboardService : InputMethodService(),
     VoiceTypingPanelView.PanelCallbacks,
     ClipboardPanelView.PanelCallbacks,
     EmojiMediaPanelView.PanelCallbacks,
-    AiAssistantPanelView.PanelCallbacks {
+    AiAssistantPanelView.PanelCallbacks,
+    ToolbarMenuPanelView.PanelCallbacks {
 
     private val stateController = KeyboardStateController()
     private val languageManager = LanguagePackManager()
@@ -104,6 +107,7 @@ class KeyboardService : InputMethodService(),
     private var aiPanelState = AiPanelState()
     private var activeAiJob: Job? = null
     private var lastAiSubmittedText: String = ""
+    private var isToolsMenuVisible: Boolean = false
 
     private var activeComposer: TextComposer = languageManager.activePack().composerFactory()
     private var currentCandidates: List<String> = emptyList()
@@ -130,7 +134,14 @@ class KeyboardService : InputMethodService(),
         activeComposer = languageManager.activePack().composerFactory()
     }
 
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
     override fun onCreateInputView(): View {
+        // Guarantee the IME dialog window stays strictly anchored to the bottom of the screen.
+        window?.window?.let { win ->
+            win.setGravity(Gravity.BOTTOM)
+            win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
         val feedback = feedbackController ?: KeyFeedbackController(this).also {
             feedbackController = it
         }
@@ -268,6 +279,7 @@ class KeyboardService : InputMethodService(),
         activeAiJob?.cancel()
         activeAiJob = null
         lastAiSubmittedText = ""
+        isToolsMenuVisible = false
         isAiPanelVisible = false
         isClipboardPanelVisible = false
         isEmojiPanelVisible = false
@@ -512,6 +524,7 @@ class KeyboardService : InputMethodService(),
                 if (!stateController.profile.isSensitive) {
                     flushActiveComposition()
                     closeVoiceSession()
+                    isToolsMenuVisible = false
                     isClipboardPanelVisible = false
                     isEmojiPanelVisible = false
                     isAiPanelVisible = !isAiPanelVisible
@@ -522,6 +535,15 @@ class KeyboardService : InputMethodService(),
                     }
                     renderKeyboard()
                 }
+            }
+            KeyAction.OpenToolsMenu -> {
+                flushActiveComposition()
+                closeVoiceSession()
+                isAiPanelVisible = false
+                isClipboardPanelVisible = false
+                isEmojiPanelVisible = false
+                isToolsMenuVisible = !isToolsMenuVisible
+                renderKeyboard()
             }
         }
     }
@@ -1076,6 +1098,64 @@ class KeyboardService : InputMethodService(),
         }
     }
 
+    // --- ToolbarMenuPanelView.PanelCallbacks ---
+
+    override fun onSelectMenuTool(tool: ToolbarMenuTool) {
+        isToolsMenuVisible = false
+        when (tool) {
+            ToolbarMenuTool.EMOJI -> {
+                isEmojiPanelVisible = true
+                emojiPanelState = emojiPanelState.copy(activeTab = MediaPanelTab.EMOJI)
+                syncEmojiPanelCapabilities()
+                renderKeyboard()
+            }
+            ToolbarMenuTool.GIF -> {
+                isEmojiPanelVisible = true
+                syncEmojiPanelCapabilities()
+                onSelectTab(MediaPanelTab.GIF)
+            }
+            ToolbarMenuTool.STICKERS -> {
+                isEmojiPanelVisible = true
+                syncEmojiPanelCapabilities()
+                onSelectTab(MediaPanelTab.STICKER)
+            }
+            ToolbarMenuTool.CLIPBOARD, ToolbarMenuTool.TEXT_TOOLS -> {
+                isClipboardPanelVisible = true
+                syncSystemClipboardIfOptedIn()
+                refreshClipboardList()
+            }
+            ToolbarMenuTool.TRANSLATE -> {
+                if (!stateController.profile.isSensitive) {
+                    isAiPanelVisible = true
+                    onAiActionSelected(AiActionType.TRANSLATE)
+                }
+            }
+            ToolbarMenuTool.AI_ASSISTANT -> {
+                if (!stateController.profile.isSensitive) {
+                    isAiPanelVisible = true
+                    aiPanelState = AiPanelState()
+                    renderKeyboard()
+                }
+            }
+            ToolbarMenuTool.VOICE_TYPING -> {
+                onKeyAction(KeyAction.OpenVoiceTyping)
+            }
+            ToolbarMenuTool.DICTIONARY, ToolbarMenuTool.SETTINGS -> {
+                val intent = Intent().apply {
+                    setClassName(NoxIdentity.PACKAGE_NAME, "${NoxIdentity.PACKAGE_NAME}.MainActivity")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { startActivity(intent) }
+                renderKeyboard()
+            }
+        }
+    }
+
+    override fun onCloseMenu() {
+        isToolsMenuVisible = false
+        renderKeyboard()
+    }
+
     private fun renderKeyboard() {
         val systemIsDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -1083,6 +1163,10 @@ class KeyboardService : InputMethodService(),
         keyboardView?.setActiveTheme(activeTheme)
 
         val activePack = languageManager.activePack()
+        if (isToolsMenuVisible) {
+            keyboardView?.renderToolsMenuPanel(stateController.profile.isSensitive, this)
+            return
+        }
         if (isAiPanelVisible && !stateController.profile.isSensitive) {
             keyboardView?.renderAiPanel(aiPanelState, this)
             return
@@ -1133,6 +1217,7 @@ class KeyboardService : InputMethodService(),
             candidates = if (stateController.profile.isSensitive) emptyList() else currentCandidates,
             undoLabel = undoLabel,
             allowSwipeGesture = allowSwipe,
+            languageLabel = activePack.metadata.nativeName,
         )
     }
 }

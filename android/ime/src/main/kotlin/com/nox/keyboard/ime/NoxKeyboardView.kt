@@ -3,7 +3,10 @@ package com.nox.keyboard.ime
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
@@ -14,6 +17,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -60,7 +64,17 @@ class NoxKeyboardView(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong().coerceAtLeast(320L)
 
-    private val swipeTrailOverlay = SwipeTrailOverlayView(context)
+    private val swipeTrailPath = Path()
+    private val swipeTrailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            4.5f,
+            resources.displayMetrics,
+        )
+    }
     private val letterKeyViews = ArrayList<Pair<String, View>>()
     private val activeSwipePoints = ArrayList<SwipePoint>(64)
     private var activeSwipePointerId: Int = MotionEvent.INVALID_POINTER_ID
@@ -68,6 +82,7 @@ class NoxKeyboardView(
     private var swipeDownX: Float = 0f
     private var swipeDownY: Float = 0f
     private var swipeEnabledForCurrentRender: Boolean = false
+    private var activeLanguageLabel: String = "English"
 
     private var isBackspaceRepeating = false
     private var alternativesPopup: PopupWindow? = null
@@ -99,6 +114,11 @@ class NoxKeyboardView(
         isClickable = true
         isFocusable = false
         contentDescription = "Nox Keyboard"
+        // Strict WRAP_CONTENT height prevents Android IME FrameLayout from expanding to top of screen.
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
 
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val navAndCutout = insets.getInsets(
@@ -122,6 +142,7 @@ class NoxKeyboardView(
         candidates: List<String> = emptyList(),
         undoLabel: String? = null,
         allowSwipeGesture: Boolean = false,
+        languageLabel: String = activeLanguageLabel,
     ) {
         stopActiveGestures()
         lastRows = rows
@@ -129,11 +150,13 @@ class NoxKeyboardView(
         lastConfig = config
         lastCandidates = candidates
         lastUndoLabel = undoLabel
+        activeLanguageLabel = languageLabel
         swipeEnabledForCurrentRender = allowSwipeGesture && config.swipeConfig.enabled && !isSensitiveField
         letterKeyViews.clear()
 
         val palette = resolvePalette()
-        swipeTrailOverlay.setTrailColor(palette.accentArgb.toInt())
+        swipeTrailPaint.color = palette.accentArgb.toInt()
+        swipeTrailPaint.alpha = 190
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val screenWidthPx = resources.displayMetrics.widthPixels
         val metrics = ResponsiveLayoutCalculator.calculate(
@@ -161,7 +184,7 @@ class NoxKeyboardView(
             else -> {
                 setBackgroundColor(palette.backgroundArgb.toInt())
                 val centeredParams = LayoutParams(metrics.keyboardWidthPx, LayoutParams.WRAP_CONTENT).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
+                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 }
                 keyboardBody.layoutParams = centeredParams
                 keyboardBody.setPadding(
@@ -173,12 +196,31 @@ class NoxKeyboardView(
                 addView(keyboardBody)
             }
         }
+    }
 
-        // Native gesture trail overlay (zero Flutter)
-        addView(
-            swipeTrailOverlay,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
-        )
+    fun renderToolsMenuPanel(
+        isSensitiveField: Boolean,
+        panelCallbacks: ToolbarMenuPanelView.PanelCallbacks,
+    ) {
+        stopActiveGestures()
+        swipeEnabledForCurrentRender = false
+        val palette = resolvePalette()
+        setBackgroundColor(palette.backgroundArgb.toInt())
+        removeAllViews()
+
+        val panel = ToolbarMenuPanelView(context, panelCallbacks).apply {
+            render(isSensitiveField, palette)
+            setPadding(
+                dp(10) + insetLeftPx,
+                dp(8),
+                dp(10) + insetRightPx,
+                dp(10) + insetBottomPx,
+            )
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.BOTTOM
+            }
+        }
+        addView(panel)
     }
 
     fun renderAiPanel(
@@ -286,7 +328,34 @@ class NoxKeyboardView(
         isSwiping = false
         activeSwipePointerId = MotionEvent.INVALID_POINTER_ID
         activeSwipePoints.clear()
-        swipeTrailOverlay.clearTrail()
+        swipeTrailPath.reset()
+        invalidate()
+    }
+
+    private fun updateSwipeTrailPath() {
+        swipeTrailPath.reset()
+        if (activeSwipePoints.size < 2) {
+            invalidate()
+            return
+        }
+        swipeTrailPath.moveTo(activeSwipePoints[0].x, activeSwipePoints[0].y)
+        for (i in 1 until activeSwipePoints.size) {
+            val prev = activeSwipePoints[i - 1]
+            val curr = activeSwipePoints[i]
+            val midX = (prev.x + curr.x) * 0.5f
+            val midY = (prev.y + curr.y) * 0.5f
+            swipeTrailPath.quadTo(prev.x, prev.y, midX, midY)
+        }
+        val last = activeSwipePoints.last()
+        swipeTrailPath.lineTo(last.x, last.y)
+        invalidate()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (!swipeTrailPath.isEmpty && lastConfig.swipeConfig.showTrail) {
+            canvas.drawPath(swipeTrailPath, swipeTrailPaint)
+        }
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -327,7 +396,7 @@ class NoxKeyboardView(
                     dismissAlternativesPopup()
                     activeSwipePoints.add(SwipePoint(x, y, ev.eventTime))
                     if (lastConfig.swipeConfig.showTrail) {
-                        swipeTrailOverlay.updatePoints(activeSwipePoints)
+                        updateSwipeTrailPath()
                     }
                     return true
                 }
@@ -364,7 +433,7 @@ class NoxKeyboardView(
                 if (prev == null || hypot(x - prev.x, y - prev.y) >= dp(4)) {
                     activeSwipePoints.add(SwipePoint(x, y, event.eventTime))
                     if (lastConfig.swipeConfig.showTrail) {
-                        swipeTrailOverlay.updatePoints(activeSwipePoints)
+                        updateSwipeTrailPath()
                     }
                 }
                 return true
@@ -456,8 +525,8 @@ class NoxKeyboardView(
             }
             if ((candidates.isNotEmpty() || undoLabel != null) && !isSensitiveField) {
                 addView(buildCandidateStrip(candidates, undoLabel, config, palette, metrics))
-            } else if (config.toolbarItems.isNotEmpty()) {
-                addView(buildToolbar(config, palette, metrics))
+            } else {
+                addView(buildToolbar(config, isSensitiveField, palette, metrics))
             }
 
             rows.forEachIndexed { rowIndex, row ->
@@ -472,15 +541,22 @@ class NoxKeyboardView(
                     }
                 }
 
-                // Slight horizontal indent for 9-key middle rows (QWERTY / QWERTZ / ABC)
+                // Symmetrical 0.5-key spacers for 9-key middle rows so letters align accurately on every screen width
                 val isMiddleAlphaRow = row.size == 9 && rows.size in 4..5
                 if (isMiddleAlphaRow) {
-                    val sideSpacer = dp(14)
-                    rowLayout.setPadding(sideSpacer, 0, sideSpacer, 0)
+                    rowLayout.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 0.5f)
+                    })
                 }
 
                 row.forEach { key ->
                     rowLayout.addView(buildKeyView(key, config, palette, metrics))
+                }
+
+                if (isMiddleAlphaRow) {
+                    rowLayout.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 0.5f)
+                    })
                 }
                 addView(rowLayout)
             }
@@ -546,65 +622,104 @@ class NoxKeyboardView(
         return strip
     }
 
+    /**
+     * Compact, uncluttered Patch 17 toolbar displaying ONLY:
+     * 1. Four-square tools menu button (⊞)
+     * 2. Active language indicator pill
+     * 3. Optional AI shortcut (✦) when not in a sensitive field
+     */
     private fun buildToolbar(
         config: KeyboardLayoutConfig,
+        isSensitiveField: Boolean,
         palette: NoxThemePalette,
         metrics: ResponsiveMetrics,
     ): View {
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(2), dp(4), dp(2))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(36),
+                dp(38),
             ).apply {
                 bottomMargin = dp(2)
             }
         }
 
-        config.toolbarItems.forEach { item ->
-            val action = when (item) {
-                ToolbarItem.LAYOUT_SWITCH -> KeyAction.CycleAlphaLayout
-                ToolbarItem.NUMBER_ROW -> KeyAction.ToggleNumberRow
-                ToolbarItem.EMOJI -> KeyAction.OpenEmojiPanel
-                ToolbarItem.CLIPBOARD -> KeyAction.OpenClipboard
-                ToolbarItem.VOICE -> KeyAction.OpenVoiceTyping
-                ToolbarItem.AI -> KeyAction.OpenAiPanel
-                ToolbarItem.CURSOR_LEFT -> KeyAction.CursorLeft
-                ToolbarItem.CURSOR_RIGHT -> KeyAction.CursorRight
-                ToolbarItem.ONE_HANDED -> KeyAction.ToggleOneHanded
-                ToolbarItem.FLOATING -> KeyAction.ToggleFloating
-                ToolbarItem.HIDE_KEYBOARD -> KeyAction.HideKeyboard
+        // 1. Four-square menu button
+        val menuBtn = TextView(context).apply {
+            text = "⊞"
+            contentDescription = "Open keyboard tools menu"
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(palette.textPrimaryArgb.toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(8).toFloat()
+                setColor(palette.surfaceArgb.toInt())
+                setStroke(dp(1), palette.borderSubtleArgb.toInt())
             }
-            val labelText = when (item) {
-                ToolbarItem.LAYOUT_SWITCH -> config.alphaLayout.displayLabel
-                else -> item.label
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(32))
+            setOnClickListener { v ->
+                feedbackController.performKeyFeedback(v, KeyAction.OpenToolsMenu, config)
+                listener.onKeyAction(KeyAction.OpenToolsMenu)
             }
-            val isHighlighted = when (item) {
-                ToolbarItem.NUMBER_ROW -> config.showNumberRow
-                ToolbarItem.ONE_HANDED -> config.oneHandedMode != OneHandedMode.OFF
-                ToolbarItem.FLOATING -> config.floatingMode
-                else -> false
-            }
+        }
+        bar.addView(menuBtn)
 
-            val btn = TextView(context).apply {
-                text = labelText
-                contentDescription = item.contentDescription
+        // 2. Center active language pill
+        val langContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        }
+        val langPill = TextView(context).apply {
+            text = activeLanguageLabel
+            contentDescription = "Switch language, current $activeLanguageLabel"
+            gravity = Gravity.CENTER
+            maxLines = 1
+            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, metrics.labelTextSizeSp - 1f)
+            setTextColor(palette.textSecondaryArgb.toInt())
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            setOnClickListener { v ->
+                feedbackController.performKeyFeedback(v, KeyAction.SwitchLanguage, config)
+                listener.onKeyAction(KeyAction.SwitchLanguage)
+            }
+        }
+        langContainer.addView(langPill)
+        bar.addView(langContainer)
+
+        // 3. Optional AI shortcut (hidden in sensitive fields for privacy)
+        if (!isSensitiveField) {
+            val aiBtn = TextView(context).apply {
+                text = "✦"
+                contentDescription = "Open AI writing assistant"
                 gravity = Gravity.CENTER
-                maxLines = 1
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, metrics.labelTextSizeSp - 1f)
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(
-                    if (isHighlighted) palette.accentArgb.toInt() else palette.textSecondaryArgb.toInt(),
-                )
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextColor(palette.accentArgb.toInt())
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(8).toFloat()
+                    setColor(palette.surfaceArgb.toInt())
+                    setStroke(dp(1), palette.borderSubtleArgb.toInt())
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(32))
                 setOnClickListener { v ->
-                    feedbackController.performKeyFeedback(v, action, config)
-                    listener.onKeyAction(action)
+                    feedbackController.performKeyFeedback(v, KeyAction.OpenAiPanel, config)
+                    listener.onKeyAction(KeyAction.OpenAiPanel)
                 }
             }
-            bar.addView(btn)
+            bar.addView(aiBtn)
+        } else {
+            val spacer = View(context).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(32))
+            }
+            bar.addView(spacer)
         }
+
         return bar
     }
 

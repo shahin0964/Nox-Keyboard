@@ -24,6 +24,97 @@ class NoxResponsiveBody extends StatelessWidget {
   }
 }
 
+class NoxStatusPill extends StatelessWidget {
+  const NoxStatusPill({
+    super.key,
+    required this.label,
+    required this.color,
+  });
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(NoxRadius.pill),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class NoxFeatureTile extends StatelessWidget {
+  const NoxFeatureTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<NoxColorTokens>() ??
+        NoxColorTokens.light;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(NoxSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: tokens.accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(NoxRadius.md),
+                ),
+                child: Icon(icon, color: tokens.accent, size: 20),
+              ),
+              const SizedBox(height: NoxSpacing.sm),
+              Text(
+                title,
+                style: textTheme.titleMedium?.copyWith(fontSize: 14),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: textTheme.bodySmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class NoxSectionCard extends StatelessWidget {
   const NoxSectionCard({
     super.key,
@@ -78,14 +169,11 @@ class NoxStatusRow extends StatelessWidget {
         : (isPositive! ? tokens.success : tokens.warning);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: NoxSpacing.xxs),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
           Expanded(child: Text(label, style: textTheme.bodyMedium)),
-          Text(
-            value,
-            style: textTheme.labelMedium?.copyWith(color: valueColor),
-          ),
+          NoxStatusPill(label: value, color: valueColor),
         ],
       ),
     );
@@ -111,13 +199,25 @@ class NoxEmptyState extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(NoxSpacing.lg),
+        padding: const EdgeInsets.all(NoxSpacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 36, color: tokens.textSecondary),
-            const SizedBox(height: NoxSpacing.sm),
-            Text(title, style: textTheme.titleMedium, textAlign: TextAlign.center),
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: tokens.surfaceElevated,
+                borderRadius: BorderRadius.circular(NoxRadius.lg),
+              ),
+              child: Icon(icon, size: 28, color: tokens.textSecondary),
+            ),
+            const SizedBox(height: NoxSpacing.md),
+            Text(
+              title,
+              style: textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: NoxSpacing.xs),
             Text(
               description,

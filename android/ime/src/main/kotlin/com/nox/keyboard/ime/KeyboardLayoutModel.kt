@@ -37,6 +37,7 @@ sealed interface KeyAction {
     data object OpenClipboard : KeyAction
     data object OpenEmojiPanel : KeyAction
     data object OpenAiPanel : KeyAction
+    data object OpenToolsMenu : KeyAction
 }
 
 data class KeySpec(
@@ -202,7 +203,7 @@ object KeyboardLayoutBuilder {
             KeySpec(
                 label = "?123",
                 action = KeyAction.SwitchMode(KeyboardMode.SYMBOLS_PRIMARY),
-                weight = 1.4f,
+                weight = 1.5f,
                 style = KeyStyle.SECONDARY,
                 contentDescription = "Symbols",
             ),
@@ -217,7 +218,7 @@ object KeyboardLayoutBuilder {
             KeySpec(
                 label = spaceLabel,
                 action = KeyAction.Space,
-                weight = if (profile.fieldKind == InputFieldKind.URL) 3.6f else 3.8f,
+                weight = if (profile.fieldKind == InputFieldKind.URL) 3.3f else 3.5f,
                 style = KeyStyle.PRIMARY,
                 contentDescription = "Space, swipe to move cursor",
             ),
@@ -225,7 +226,7 @@ object KeyboardLayoutBuilder {
             KeySpec(
                 label = profile.actionKind.label,
                 action = KeyAction.EditorAction,
-                weight = 1.6f,
+                weight = 2.0f,
                 style = KeyStyle.ACCENT,
                 contentDescription = profile.actionKind.label,
             ),

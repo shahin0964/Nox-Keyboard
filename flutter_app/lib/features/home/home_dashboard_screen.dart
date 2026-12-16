@@ -4,12 +4,11 @@ import '../../app/companion_controller.dart';
 import '../../app/companion_routes.dart';
 import '../../app/widgets/nox_ui_components.dart';
 import '../../core/constants/app_identity.dart';
+import '../../design_system/nox_colors.dart';
 import '../../design_system/nox_icons.dart';
 import '../../design_system/nox_spacing.dart';
 
-/// Screen 1: Home Dashboard.
-/// Displays real native IME registration status, active language, active theme,
-/// quick settings, honest AI availability, and non-duplicated navigation shortcuts.
+/// Redesigned minimal premium Home Dashboard (Patch 17).
 class HomeDashboardScreen extends StatelessWidget {
   const HomeDashboardScreen({
     super.key,
@@ -20,6 +19,10 @@ class HomeDashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<NoxColorTokens>() ??
+        NoxColorTokens.light;
+    final textTheme = Theme.of(context).textTheme;
+
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -41,6 +44,11 @@ class HomeDashboardScreen extends StatelessWidget {
                 ? (status.isSelectedAsDefault ? 'Selected' : 'Not selected')
                 : 'Native host required';
 
+        final needsSetup = !isConnected ||
+            status == null ||
+            !status.isEnabledInSystem ||
+            !status.isSelectedAsDefault;
+
         return Scaffold(
           appBar: AppBar(
             title: const Text(AppIdentity.applicationName),
@@ -56,55 +64,176 @@ class HomeDashboardScreen extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.all(NoxSpacing.md),
               children: [
-                NoxSectionCard(
-                  title: 'KEYBOARD STATUS',
-                  children: [
-                    NoxStatusRow(
-                      label: 'System Keyboard Enabled',
-                      value: enabledText,
-                      isPositive: isConnected ? status?.isEnabledInSystem : null,
-                    ),
-                    NoxStatusRow(
-                      label: 'Default Input Method',
-                      value: defaultText,
-                      isPositive:
-                          isConnected ? status?.isSelectedAsDefault : null,
-                    ),
-                    NoxStatusRow(
-                      label: 'Current Language',
-                      value: controller.settings.activeLocale,
-                    ),
-                    NoxStatusRow(
-                      label: 'Active Theme',
-                      value: controller.activeTheme.name,
-                    ),
-                    const NoxStatusRow(
-                      label: 'AI Assistant',
-                      value: 'Not configured',
-                    ),
-                    const SizedBox(height: NoxSpacing.sm),
-                    Wrap(
-                      spacing: NoxSpacing.xs,
-                      runSpacing: NoxSpacing.xs,
+                // Brand Hero & Live IME Status Card
+                Card(
+                  margin: const EdgeInsets.only(bottom: NoxSpacing.md),
+                  child: Padding(
+                    padding: const EdgeInsets.all(NoxSpacing.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        FilledButton.tonal(
-                          onPressed: () => Navigator.pushNamed(
-                            context,
-                            CompanionRoutes.enableGuide,
-                          ),
-                          child: const Text('Enable Guide'),
+                        Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: tokens.accent.withValues(alpha: 0.14),
+                                borderRadius:
+                                    BorderRadius.circular(NoxRadius.md),
+                              ),
+                              child: Icon(
+                                NoxIcons.keyboard,
+                                color: tokens.accent,
+                                size: 24,
+                              ),
+                            ),
+                            const SizedBox(width: NoxSpacing.sm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    AppIdentity.applicationName,
+                                    style: textTheme.titleMedium,
+                                  ),
+                                  Text(
+                                    '${AppIdentity.organization} · ${AppIdentity.packageName}',
+                                    style: textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            NoxStatusPill(
+                              label: needsSetup ? 'Setup' : 'Active',
+                              color:
+                                  needsSetup ? tokens.warning : tokens.success,
+                            ),
+                          ],
                         ),
-                        FilledButton.tonal(
-                          onPressed: () => Navigator.pushNamed(
-                            context,
-                            CompanionRoutes.defaultGuide,
-                          ),
-                          child: const Text('Set Default Guide'),
+                        const SizedBox(height: NoxSpacing.md),
+                        const Divider(),
+                        const SizedBox(height: NoxSpacing.xs),
+                        NoxStatusRow(
+                          label: 'System Keyboard Enabled',
+                          value: enabledText,
+                          isPositive:
+                              isConnected ? status?.isEnabledInSystem : null,
                         ),
+                        NoxStatusRow(
+                          label: 'Default Input Method',
+                          value: defaultText,
+                          isPositive:
+                              isConnected ? status?.isSelectedAsDefault : null,
+                        ),
+                        NoxStatusRow(
+                          label: 'Current Language',
+                          value: controller.settings.activeLocale,
+                        ),
+                        NoxStatusRow(
+                          label: 'Active Theme',
+                          value: controller.activeTheme.name,
+                        ),
+                        const NoxStatusRow(
+                          label: 'AI Assistant',
+                          value: 'Not configured',
+                        ),
+                        if (needsSetup) ...[
+                          const SizedBox(height: NoxSpacing.sm),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton(
+                                  onPressed: () => Navigator.pushNamed(
+                                    context,
+                                    CompanionRoutes.enableGuide,
+                                  ),
+                                  child: const Text('Enable'),
+                                ),
+                              ),
+                              const SizedBox(width: NoxSpacing.xs),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => Navigator.pushNamed(
+                                    context,
+                                    CompanionRoutes.defaultGuide,
+                                  ),
+                                  child: const Text('Set Default'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
-                  ],
+                  ),
                 ),
+
+                // 2x2 Primary Feature Grid
+                Padding(
+                  padding: const EdgeInsets.only(bottom: NoxSpacing.md),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: NoxFeatureTile(
+                              icon: NoxIcons.language,
+                              title: 'Languages',
+                              subtitle: controller.settings.activeLocale,
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                CompanionRoutes.languages,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: NoxSpacing.sm),
+                          Expanded(
+                            child: NoxFeatureTile(
+                              icon: NoxIcons.palette,
+                              title: 'Theme Studio',
+                              subtitle: controller.activeTheme.name,
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                CompanionRoutes.themeStudio,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: NoxSpacing.sm),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: NoxFeatureTile(
+                              icon: Icons.auto_awesome_outlined,
+                              title: 'AI Assistant',
+                              subtitle: 'Opt-in gateway',
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                CompanionRoutes.aiSettings,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: NoxSpacing.sm),
+                          Expanded(
+                            child: NoxFeatureTile(
+                              icon: NoxIcons.security,
+                              title: 'Privacy',
+                              subtitle: 'Local-first',
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                CompanionRoutes.privacySecurity,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Quick Settings
                 NoxSectionCard(
                   title: 'QUICK SETTINGS',
                   children: [
@@ -140,13 +269,11 @@ class HomeDashboardScreen extends StatelessWidget {
                     ),
                   ],
                 ),
+
+                // Secondary Configuration & App Sections (no duplicate routes)
                 NoxSectionCard(
-                  title: 'KEYBOARD MANAGEMENT',
+                  title: 'TYPING & TOOLS',
                   children: [
-                    _navTile(context, NoxIcons.language, 'Language Manager',
-                        CompanionRoutes.languages),
-                    _navTile(context, NoxIcons.palette, 'Theme Studio',
-                        CompanionRoutes.themeStudio),
                     _navTile(context, NoxIcons.settings, 'Typing Preferences',
                         CompanionRoutes.typingPreferences),
                     _navTile(context, Icons.menu_book_outlined,
@@ -157,15 +284,11 @@ class HomeDashboardScreen extends StatelessWidget {
                         CompanionRoutes.clipboard),
                     _navTile(context, NoxIcons.voice, 'Voice Typing Settings',
                         CompanionRoutes.voice),
-                    _navTile(context, Icons.auto_awesome_outlined,
-                        'AI Assistant Settings', CompanionRoutes.aiSettings),
                   ],
                 ),
                 NoxSectionCard(
-                  title: 'PRIVACY, INSIGHTS & APP',
+                  title: 'INSIGHTS, ACCOUNT & INFO',
                   children: [
-                    _navTile(context, NoxIcons.security, 'Privacy & Security',
-                        CompanionRoutes.privacySecurity),
                     _navTile(context, Icons.bar_chart_rounded,
                         'Typing Statistics', CompanionRoutes.statistics),
                     _navTile(context, Icons.cloud_outlined, 'Account & Cloud',
@@ -192,9 +315,9 @@ class HomeDashboardScreen extends StatelessWidget {
   ) {
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: Icon(icon),
+      leading: Icon(icon, size: 20),
       title: Text(title),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      trailing: const Icon(Icons.chevron_right_rounded, size: 20),
       onTap: () => Navigator.pushNamed(context, route),
     );
   }
