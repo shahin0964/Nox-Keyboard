@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Handler
 import android.os.Looper
@@ -91,16 +92,9 @@ class TopStripView(context: Context) : FrameLayout(context) {
     fun applyTheme(newPalette: NoxThemePalette, currentPanel: ToolPanelType) {
         palette = newPalette
         activePanel = currentPanel
-        val r = 22f * density
-        background = GradientDrawable().apply {
-            setColor(palette.topBarBg)
-            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-        }
+        setBackgroundColor(palette.topBarBg)
         statusPill.setTextColor(palette.actionKeyText)
-        statusPill.background = GradientDrawable().apply {
-            setColor(palette.actionKeyBg)
-            cornerRadius = 15f * density
-        }
+        statusPill.background = make3dPillDrawable(palette.actionKeyBg, 15f)
         rebuildToolbar()
     }
 
@@ -125,28 +119,45 @@ class TopStripView(context: Context) : FrameLayout(context) {
             listener?.onTogglePanel(ToolPanelType.MENU)
         })
 
+        // Compact centered container so a single unknown word (like "ait") NEVER stretches full width!
+        val chipsContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                marginStart = (6 * density).toInt()
+                marginEnd = (6 * density).toInt()
+            }
+        }
+
         words.take(4).forEachIndexed { idx, word ->
             val chip = TextView(context).apply {
                 text = word
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+                minWidth = (56 * density).toInt()
+                maxWidth = (128 * density).toInt()
+                setPadding((14 * density).toInt(), 0, (14 * density).toInt(), 0)
                 setTextColor(palette.keyText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 typeface = if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT,
+                    (34 * density).toInt()
+                ).apply {
                     marginStart = (4 * density).toInt()
                     marginEnd = (4 * density).toInt()
                 }
                 background = makePillStateBg(
                     normal = if (idx == 0) palette.suggestionPrimaryBg else 0x00000000,
                     pressed = palette.keyPressedBg,
-                    radiusDp = 18f
+                    radiusDp = 17f
                 )
                 setOnClickListener { listener?.onSuggestionClicked(word) }
             }
-            suggestionsRow.addView(chip)
+            chipsContainer.addView(chip)
         }
+        suggestionsRow.addView(chipsContainer)
 
         suggestionsRow.addView(makeCircularIconButton(R.drawable.ic_tb_mic, highlighted = false, filled = true) {
             listener?.onTogglePanel(ToolPanelType.VOICE)
@@ -254,12 +265,29 @@ class TopStripView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun makePillStateBg(normal: Int, pressed: Int, radiusDp: Float): StateListDrawable {
+    private fun make3dPillDrawable(color: Int, radiusDp: Float): LayerDrawable {
         val r = radiusDp * density
-        val normalDrawable = GradientDrawable().apply {
-            setColor(normal)
+        val depthPx = (2.2f * density).toInt()
+        val shadow = GradientDrawable().apply {
+            setColor(if (color == 0) 0x00000000 else if (palette.isDark) 0x66000000 else 0x26000000)
             cornerRadius = r
         }
+        val face = GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = r
+            if (color != 0) {
+                setStroke((0.8f * density).toInt().coerceAtLeast(1), if (palette.isDark) 0x28FFFFFF else 0x44FFFFFF)
+            }
+        }
+        return LayerDrawable(arrayOf(shadow, face)).apply {
+            setLayerInset(0, 0, depthPx, 0, 0)
+            setLayerInset(1, 0, 0, 0, depthPx)
+        }
+    }
+
+    private fun makePillStateBg(normal: Int, pressed: Int, radiusDp: Float): StateListDrawable {
+        val r = radiusDp * density
+        val normalDrawable = make3dPillDrawable(normal, radiusDp)
         val pressedDrawable = GradientDrawable().apply {
             setColor(pressed)
             cornerRadius = r

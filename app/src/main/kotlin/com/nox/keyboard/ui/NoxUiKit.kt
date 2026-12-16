@@ -352,17 +352,26 @@ fun NoxPastelCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(4.dp, shape, ambientColor = Color(0x1F000000), spotColor = Color(0x1F000000))
             .clip(shape)
-            .background(Brush.linearGradient(gradientColors))
-            .then(
-                if (selected) Modifier.border(2.dp, NoxPalette.AccentPurple, shape)
-                else Modifier
-            )
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(16.dp)
+            .background(Color(0x220F172A))
+            .padding(bottom = 3.5.dp)
     ) {
-        Column(content = content)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Brush.linearGradient(gradientColors))
+                .border(
+                    width = if (selected) 2.dp else 1.2.dp,
+                    brush = if (selected) Brush.horizontalGradient(listOf(NoxPalette.AccentPurple, NoxPalette.AccentCyan))
+                    else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.2f))),
+                    shape = shape
+                )
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(16.dp)
+        ) {
+            Column(content = content)
+        }
     }
 }
 
@@ -379,46 +388,67 @@ fun NoxPillToggleCard(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val shape = RoundedCornerShape(26.dp)
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(3.dp, shape, ambientColor = Color(0x1A000000), spotColor = Color(0x1A000000))
             .clip(shape)
-            .background(Brush.linearGradient(gradientColors))
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .background(Color(0x220F172A))
+            .padding(bottom = 3.5.dp)
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(badgeColor),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Brush.linearGradient(gradientColors))
+                .border(
+                    width = 1.2.dp,
+                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.2f))),
+                    shape = shape
+                )
+                .clickable { onCheckedChange(!checked) }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
-            } else if (badgeText != null) {
-                Text(badgeText, color = iconTint, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x22000000))
+                    .padding(bottom = 2.5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(badgeColor)
+                        .border(1.2.dp, Color.White.copy(alpha = 0.8f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (icon != null) {
+                        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
+                    } else if (badgeText != null) {
+                        Text(badgeText, color = iconTint, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
             }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = NoxPalette.TextDark, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = NoxPalette.TextMuted, fontSize = 12.sp, lineHeight = 15.sp)
-        }
-        Spacer(Modifier.width(8.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = NoxPalette.AccentPurple,
-                uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = Color(0xFFCBD5E1),
-                uncheckedBorderColor = Color.Transparent
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = NoxPalette.TextDark, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = NoxPalette.TextMuted, fontSize = 12.sp, lineHeight = 15.sp)
+            }
+            Spacer(Modifier.width(8.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = NoxPalette.AccentPurple,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = Color(0xFFCBD5E1),
+                    uncheckedBorderColor = Color.Transparent
+                )
             )
-        )
+        }
     }
 }
 
@@ -495,44 +525,66 @@ fun NoxNavPillRow(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(26.dp)
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(3.dp, shape, ambientColor = Color(0x1A000000), spotColor = Color(0x1A000000))
             .clip(shape)
-            .background(Brush.linearGradient(gradientColors))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .background(Color(0x220F172A))
+            .padding(bottom = 3.5.dp)
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(badgeColor),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Brush.linearGradient(gradientColors))
+                .border(
+                    width = 1.2.dp,
+                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.2f))),
+                    shape = shape
+                )
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(23.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = NoxPalette.TextDark, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = NoxPalette.TextMuted, fontSize = 12.sp, lineHeight = 15.sp)
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.65f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = NoxPalette.TextDark,
-                modifier = Modifier.size(18.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x22000000))
+                    .padding(bottom = 2.5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(badgeColor)
+                        .border(1.2.dp, Color.White.copy(alpha = 0.8f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(23.dp))
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = NoxPalette.TextDark, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = NoxPalette.TextMuted, fontSize = 12.sp, lineHeight = 15.sp)
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.75f))
+                    .border(1.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = NoxPalette.TextDark,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

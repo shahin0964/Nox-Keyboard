@@ -698,67 +698,90 @@ private fun PastelFeatureCard(
     badgeText: String? = null,
     onClick: () -> Unit
 ) {
+    val cardShape = RoundedCornerShape(22.dp)
     Box(
         modifier = modifier
-            .height(142.dp)
-            .shadow(4.dp, RoundedCornerShape(20.dp), ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(gradientColors))
-            .clickable(onClick = onClick)
-            .padding(14.dp)
+            .height(146.dp)
+            .clip(cardShape)
+            .background(Color(0x240F172A))
+            .padding(bottom = 4.dp)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(badgeColor),
-                    contentAlignment = Alignment.Center
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(cardShape)
+                .background(Brush.linearGradient(gradientColors))
+                .border(
+                    width = 1.2.dp,
+                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.9f), Color.White.copy(alpha = 0.25f))),
+                    shape = cardShape
+                )
+                .clickable(onClick = onClick)
+                .padding(14.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (icon != null) {
-                        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
-                    } else if (badgeText != null) {
-                        Text(badgeText, color = iconTint, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x22000000))
+                            .padding(bottom = 2.5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .background(badgeColor)
+                                .border(1.2.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (icon != null) {
+                                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
+                            } else if (badgeText != null) {
+                                Text(badgeText, color = iconTint, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.7f))
+                            .border(1.dp, Color.White, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = Color(0xFF1F2937),
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.55f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = Color(0xFF1F2937),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+
+                Spacer(Modifier.weight(1f))
+
+                Text(
+                    text = title,
+                    color = Color(0xFF111827),
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = Color(0xFF374151),
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2
+                )
             }
-
-            Spacer(Modifier.weight(1f))
-
-            Text(
-                text = title,
-                color = Color(0xFF111827),
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                color = Color(0xFF374151),
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
-                maxLines = 2
-            )
         }
     }
 }

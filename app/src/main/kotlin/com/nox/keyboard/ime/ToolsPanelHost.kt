@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.util.TypedValue
@@ -127,15 +128,27 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
 
     private fun makePillStateBg(normal: Int, pressed: Int, radiusDp: Float = 28f): StateListDrawable {
         val r = radiusDp * density
+        val depthPx = (3f * density).toInt()
+        val shadow = GradientDrawable().apply {
+            setColor(if (palette.isDark) 0x66000000 else 0x28000000)
+            cornerRadius = r
+        }
+        val face = GradientDrawable().apply {
+            setColor(normal)
+            cornerRadius = r
+            setStroke((1f * density).toInt().coerceAtLeast(1), if (palette.isDark) 0x2AFFFFFF else 0x55FFFFFF)
+        }
+        val raised3d = LayerDrawable(arrayOf(shadow, face)).apply {
+            setLayerInset(0, 0, depthPx, 0, 0)
+            setLayerInset(1, 0, 0, 0, depthPx)
+        }
+        val pressedDrawable = GradientDrawable().apply {
+            setColor(pressed)
+            cornerRadius = r
+        }
         return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
-                setColor(pressed)
-                cornerRadius = r
-            })
-            addState(intArrayOf(), GradientDrawable().apply {
-                setColor(normal)
-                cornerRadius = r
-            })
+            addState(intArrayOf(android.R.attr.state_pressed), pressedDrawable)
+            addState(intArrayOf(), raised3d)
         }
     }
 
@@ -169,9 +182,17 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐻‍❄️", "🐨", "🐯", "🦁",
             "🐮", "🐷", "🐸", "🐵", "🙈", "🙉", "🙊", "🐔", "🐧", "🐦", "🐤", "🦆",
             "🦅", "🦉", "🦇", "🐺", "🐗", "🐴", "🦄", "🐝", "🦋", "🐌", "🐞", "🐢",
-            "🐍", "🐙", "🐠", "🐟", "🐬", "🐳", "🦈", "🐊", "🐘", "🦒", "🐪", "🦚",
-            "🌸", "🌺", "🌹", "🥀", "🌷", "💐", "🌻", "🌼", "🌱", "🌿", "🍀", "🍁",
-            "🌴", "🌳", "🌙", "☀️", "🌈", "☁️", "🌧️", "⛈️", "❄️", "🌊"
+            "🐍", "🦎", "🐙", "🦑", "🦐", "🦀", "🐡", "🐠", "🐟", "🐬", "🐳", "🐋",
+            "🦈", "🐊", "🐆", "🦓", "🦍", "🐘", "🦛", "🦏", "🐪", "🦒", "🦘", "🦚",
+            "🦜", "🦢", "🦩", "🕊️", "🐇", "🦝", "🦦", "🦥", "🐿️", "🦔"
+        ),
+        "🌸" to listOf(
+            "🌸", "🌺", "🌹", "🥀", "🌷", "💐", "🌻", "🌼", "🪻", "🪷", "🌱", "🪴",
+            "🌲", "🌳", "🌴", "🌵", "🌾", "🌿", "☘️", "🍀", "🍁", "🍂", "🍃", "🍄",
+            "☀️", "🌤️", "⛅", "🌥️", "☁️", "🌦️", "🌧️", "⛈️", "🌩️", "🌨️", "❄️", "☃️",
+            "🌬️", "💨", "🌪️", "🌫️", "🌈", "☔", "⚡", "🌙", "🌛", "🌜", "🌕", "🌖",
+            "🌗", "🌘", "🌑", "🌒", "🌓", "🌔", "⭐", "🌟", "✨", "☄️", "🔥", "💧",
+            "🌊", "🌍", "🌎", "🌏", "🏔️", "⛰️", "🌋", "🏝️"
         ),
         "🍔" to listOf(
             "☕", "🍵", "🧋", "🥤", "🧃", "🥛", "🍺", "🥂", "🍾", "🍕", "🍔", "🍟",
@@ -179,26 +200,37 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             "🍜", "🍝", "🍛", "🍚", "🍙", "🍱", "🥟", "🍤", "🍥", "🥮", "🍡", "🍦",
             "🍧", "🍨", "🍩", "🍪", "🎂", "🍰", "🧁", "🥧", "🍫", "🍬", "🍭", "🍯",
             "🍎", "🍏", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐", "🍈", "🍒",
-            "🍑", "🥭", "🍍", "🥥", "🥝", "🍅", "🥑", "🥦", "🌶️", "🧄"
+            "🍑", "🥭", "🍍", "🥥", "🥝", "🍅", "🥑", "🥦", "🌶️", "🧄", "🧅", "🥔"
         ),
         "⚽" to listOf(
             "⚽", "🏀", "🏈", "⚾", "🥎", "🎾", "🏐", "🏉", "🥏", "🎱", "🪀", "🏓",
             "🏸", "🏒", "🏏", "🥅", "⛳", "🪁", "🏹", "🎣", "🤿", "🥊", "🥋", "⛸️",
             "🎿", "🛹", "🛼", "🎯", "🎮", "🕹️", "🎲", "♟️", "🧩", "🎭", "🎨", "🎬",
-            "🎤", "🎧", "🎼", "🎹", "🥁", "🎷", "🎺", "🎸", "🎻", "🎪"
+            "🎤", "🎧", "🎼", "🎹", "🥁", "🎷", "🎺", "🎸", "🎻", "🎪", "🏆", "🥇",
+            "🥈", "🥉", "🏅", "🎖️"
         ),
         "✈️" to listOf(
             "🚗", "🚕", "🚙", "🚌", "🚎", "🏎️", "🚓", "🚑", "🚒", "🚐", "🛻", "🚚",
             "🚜", "🛵", "🏍️", "🚲", "🛴", "🚂", "🚆", "🚇", "✈️", "🛫", "🛬", "🚀",
             "🛸", "🚁", "⛵", "🚤", "🛳️", "⛴️", "🏠", "🏡", "🏢", "🏥", "🏦", "🏨",
-            "🏫", "🕌", "🕍", "⛪", "🏰", "🗼", "🗽", "🎡", "🎢", "🏖️", "🏔️", "🌍"
+            "🏫", "🕌", "🕍", "⛪", "🏰", "🗼", "🗽", "🎡", "🎢", "🏖️", "🏜️", "🗺️"
         ),
         "💡" to listOf(
-            "🇧🇩", "🇮🇳", "🇵🇰", "🇺🇸", "🇬🇧", "🇸🇦", "🇦🇪", "🇯🇵", "🇰🇷", "🇨🇦", "🇦🇺", "🇩🇪",
             "📱", "💻", "⌨️", "🖥️", "🖨️", "📷", "🎥", "📺", "📻", "⏰", "⏱️", "🔋",
             "🔌", "💡", "🔦", "🕯️", "💸", "💵", "💰", "💳", "💎", "⚖️", "🔧", "🔨",
             "⚙️", "🔒", "🔓", "🔑", "🗝️", "📦", "✉️", "📧", "📝", "📚", "📖", "📌",
-            "📍", "📎", "✂️", "🗑️", "📅", "📆", "📊", "📈", "📉"
+            "📍", "📎", "✂️", "🗑️", "📅", "📆", "📊", "📈", "📉", "🧲", "🧪", "🔬",
+            "🔭", "🩺", "💊", "🩹", "🎁", "🎈", "🎀", "🛒"
+        ),
+        "🇧🇩" to listOf(
+            "🇧🇩", "🇮🇳", "🇵🇰", "🇳🇵", "🇱🇰", "🇧🇹", "🇲🇻", "🇦🇫",
+            "🇸🇦", "🇦🇪", "🇶🇦", "🇰🇼", "🇴🇲", "🇧🇭", "🇹🇷", "🇪🇬",
+            "🇲🇾", "🇮🇩", "🇸🇬", "🇹🇭", "🇻🇳", "🇵🇭", "🇯🇵", "🇰🇷",
+            "🇨🇳", "🇹🇼", "🇭🇰", "🇦🇺", "🇳🇿",
+            "🇺🇸", "🇨🇦", "🇬🇧", "🇮🇪", "🇫🇷", "🇩🇪", "🇮🇹", "🇪🇸",
+            "🇵🇹", "🇳🇱", "🇧🇪", "🇨🇭", "🇸🇪", "🇳🇴", "🇩🇰", "🇫🇮",
+            "🇵🇱", "🇺🇦", "🇷🇺", "🇬🇷", "🇧🇷", "🇦🇷", "🇲🇽", "🇿🇦",
+            "🇳🇬", "🇰🇪", "🇵🇸", "🏁", "🚩", "🏳️", "🏴"
         ),
         "^_^" to listOf(
             "(^_^)", "(^o^)", "(≧◡≦)", "(ಥ_ಥ)", "¯\\_(ツ)_/¯", "(╯°□°)╯︵ ┻━┻",

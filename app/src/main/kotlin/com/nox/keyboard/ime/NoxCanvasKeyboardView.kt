@@ -1,10 +1,14 @@
 package com.nox.keyboard.ime
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -14,6 +18,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.LinearInterpolator
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
@@ -22,6 +27,8 @@ import com.nox.keyboard.data.NoxThemeCatalog
 import com.nox.keyboard.data.NoxThemePalette
 import com.nox.keyboard.data.SpaceSwipeMode
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Ridmik / AOSP-style ultra-fast single-View Canvas keyboard renderer.
@@ -55,6 +62,21 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
+    }
+    private val animBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var animPhase: Float = 0f
+    private val bgAnimator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
+        duration = 6000L
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            animPhase = it.animatedValue as Float
+            if (palette.animatedStyle != null && isShown) invalidate()
+        }
+    }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
@@ -126,11 +148,30 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         capsLocked = isCapsLocked
         bgBitmap = backgroundBitmap
         applyFontStyle(newSettings.fontStyle)
+        updateAnimatorState()
         if (rowCountChanged) {
             requestLayout()
         }
         computeKeyGeometry(width, height)
         invalidate()
+    }
+
+    private fun updateAnimatorState() {
+        if (palette.animatedStyle != null && isAttachedToWindow) {
+            if (!bgAnimator.isStarted) bgAnimator.start()
+        } else {
+            if (bgAnimator.isStarted) bgAnimator.cancel()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateAnimatorState()
+    }
+
+    override fun onDetachedFromWindow() {
+        bgAnimator.cancel()
+        super.onDetachedFromWindow()
     }
 
     private fun applyFontStyle(style: String) {
@@ -207,8 +248,11 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
-        // 1. Background color or custom photo
+        // 1. Background color, live 3D animated wave, or custom photo
         canvas.drawColor(palette.keyboardBg)
+        palette.animatedStyle?.let { style ->
+            drawAnimated3dBackground(canvas, style)
+        }
         bgBitmap?.let { bmp ->
             val dst = RectF(0f, 0f, width.toFloat(), height.toFloat())
             val alphaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -217,7 +261,6 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             canvas.drawBitmap(bmp, null, dst, alphaPaint)
         }
 
-        val radius = 5.5f * density
         val pressedKeys = activePointers.values.toSet()
 
         for (mk in measuredKeys) {
@@ -234,17 +277,30 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 else -> palette.keyBg
             }
 
-            if (palette.keyBorders || isPressed || spec.isAction || spec.action == KeyAction.SPACE) {
-                val corner = if (spec.isAction || spec.action == KeyAction.SPACE) r.height() * 0.45f else 8f * density
-                if (palette.keyBorders && !isPressed && !palette.isDark) {
-                    shadowPaint.color = 0x1E000000
+            if (palette.keyBorders || isPressed || spec.isAction || spec.action == KeyAction.SPACE || palette.is3d) {
+                val corner = if (spec.isAction || spec.action == KeyAction.SPACE) r.height() * 0.45f else 9f * density
+                if (palette.is3d && !isPressed) {
+                    // 3D raised bottom bevel lip + crisp top neon specular rim
+                    shadowPaint.color = 0x55000000
                     canvas.drawRoundRect(
-                        r.left, r.top + 1.2f * density, r.right, r.bottom + 1.2f * density,
+                        r.left, r.top + 2.4f * density, r.right, r.bottom + 2.4f * density,
                         corner, corner, shadowPaint
                     )
+                    keyPaint.color = bgColor
+                    canvas.drawRoundRect(r, corner, corner, keyPaint)
+                    rimPaint.color = (palette.dividerColor and 0x00FFFFFF) or 0x66000000
+                    canvas.drawRoundRect(r, corner, corner, rimPaint)
+                } else {
+                    if (palette.keyBorders && !isPressed && !palette.isDark) {
+                        shadowPaint.color = 0x1E000000
+                        canvas.drawRoundRect(
+                            r.left, r.top + 1.2f * density, r.right, r.bottom + 1.2f * density,
+                            corner, corner, shadowPaint
+                        )
+                    }
+                    keyPaint.color = bgColor
+                    canvas.drawRoundRect(r, corner, corner, keyPaint)
                 }
-                keyPaint.color = bgColor
-                canvas.drawRoundRect(r, corner, corner, keyPaint)
             }
 
             // Corner hint label (top-right)
@@ -364,9 +420,9 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                     return true
                 }
 
-                // If finger slides to another key while not in long-press popup
+                // Only switch hovered key if finger clearly enters inner core of a different key (prevents typing mismatch!)
                 if (!longPressTriggered) {
-                    val hovered = findKeyAt(x, y)
+                    val hovered = findKeyInCoreAt(x, y)
                     if (hovered != null && hovered != current && hovered.spec.action == KeyAction.CHARACTER) {
                         cancelPendingRunnables()
                         activePointers[primaryPointerId] = hovered
@@ -410,6 +466,41 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun findKeyInCoreAt(x: Float, y: Float): MeasuredKey? {
+        for (mk in measuredKeys) {
+            val r = mk.rect
+            val mx = r.width() * 0.18f
+            val my = r.height() * 0.18f
+            if (x >= r.left + mx && x <= r.right - mx && y >= r.top + my && y <= r.bottom - my) {
+                return mk
+            }
+        }
+        return null
+    }
+
+    private fun drawAnimated3dBackground(canvas: Canvas, style: String) {
+        val w = width.toFloat().coerceAtLeast(1f)
+        val h = height.toFloat().coerceAtLeast(1f)
+        val c1X = w * (0.25f + 0.25f * cos(animPhase))
+        val c1Y = h * (0.35f + 0.25f * sin(animPhase))
+        val c2X = w * (0.75f + 0.22f * sin(animPhase * 1.2f))
+        val c2Y = h * (0.65f + 0.22f * cos(animPhase * 1.2f))
+
+        val (orb1, orb2) = when (style) {
+            "cyber" -> 0x66D946EF to 0x666366F1
+            "sunset" -> 0x66F59E0B to 0x66EC4899
+            "emerald" -> 0x6610B981 to 0x6606B6D4
+            else -> 0x6606B6D4 to 0x669333EA
+        }
+
+        animBgPaint.shader = RadialGradient(c1X, c1Y, w * 0.55f, intArrayOf(orb1, 0x00000000), null, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, animBgPaint)
+
+        animBgPaint.shader = RadialGradient(c2X, c2Y, w * 0.52f, intArrayOf(orb2, 0x00000000), null, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, animBgPaint)
+        animBgPaint.shader = null
     }
 
     private fun findKeyAt(x: Float, y: Float): MeasuredKey? {

@@ -22,7 +22,9 @@ data class NoxThemePalette(
     val popupText: Int,
     val suggestionPrimaryBg: Int,
     val keyBorders: Boolean = true,
-    val isDark: Boolean = false
+    val isDark: Boolean = false,
+    val animatedStyle: String? = null, // "aurora", "cyber", "sunset", "emerald"
+    val is3d: Boolean = false
 )
 
 object NoxThemeCatalog {
@@ -179,6 +181,97 @@ object NoxThemeCatalog {
         isDark = true
     )
 
+    val neonAurora3d = NoxThemePalette(
+        id = "anim_aurora",
+        name = "3D Neon Aurora",
+        keyboardBg = 0xFF0A0F2C.toInt(),
+        topBarBg = 0xFF0B1338.toInt(),
+        keyBg = 0xCC1E295E.toInt(),
+        keyPressedBg = 0xFF3B4CA8.toInt(),
+        functionalKeyBg = 0xCC161E4A.toInt(),
+        actionKeyBg = 0xFF06B6D4.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFFF8FAFC.toInt(),
+        hintText = 0xFF93C5FD.toInt(),
+        dividerColor = 0xFF38BDF8.toInt(),
+        popupBg = 0xFF312E81.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF28357A.toInt(),
+        isDark = true,
+        animatedStyle = "aurora",
+        is3d = true
+    )
+
+    val cyberPulse3d = NoxThemePalette(
+        id = "anim_cyber",
+        name = "3D Cyber Pulse",
+        keyboardBg = 0xFF140726.toInt(),
+        topBarBg = 0xFF1A0930.toInt(),
+        keyBg = 0xCC2A124C.toInt(),
+        keyPressedBg = 0xFF5B21B6.toInt(),
+        functionalKeyBg = 0xCC200D3B.toInt(),
+        actionKeyBg = 0xFFD946EF.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFFFDF4FF.toInt(),
+        hintText = 0xFFF0ABFC.toInt(),
+        dividerColor = 0xFFE879F9.toInt(),
+        popupBg = 0xFF4C1D95.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF3B176E.toInt(),
+        isDark = true,
+        animatedStyle = "cyber",
+        is3d = true
+    )
+
+    val sunsetGlow3d = NoxThemePalette(
+        id = "anim_sunset",
+        name = "3D Sunset Glow",
+        keyboardBg = 0xFF240B1C.toInt(),
+        topBarBg = 0xFF2B0E21.toInt(),
+        keyBg = 0xCC451A36.toInt(),
+        keyPressedBg = 0xFF831843.toInt(),
+        functionalKeyBg = 0xCC351329.toInt(),
+        actionKeyBg = 0xFFF59E0B.toInt(),
+        actionKeyText = 0xFF1C1917.toInt(),
+        keyText = 0xFFFFF7ED.toInt(),
+        hintText = 0xFFFDBA74.toInt(),
+        dividerColor = 0xFFFB7185.toInt(),
+        popupBg = 0xFF6B1D3E.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF5A2143.toInt(),
+        isDark = true,
+        animatedStyle = "sunset",
+        is3d = true
+    )
+
+    val emeraldWave3d = NoxThemePalette(
+        id = "anim_emerald",
+        name = "3D Emerald Wave",
+        keyboardBg = 0xFF041C16.toInt(),
+        topBarBg = 0xFF06231C.toInt(),
+        keyBg = 0xCC0D3B2E.toInt(),
+        keyPressedBg = 0xFF0F766E.toInt(),
+        functionalKeyBg = 0xCC092D23.toInt(),
+        actionKeyBg = 0xFF10B981.toInt(),
+        actionKeyText = 0xFF022C22.toInt(),
+        keyText = 0xFFECFDF5.toInt(),
+        hintText = 0xFF6EE7B7.toInt(),
+        dividerColor = 0xFF2DD4BF.toInt(),
+        popupBg = 0xFF115E59.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF134E4A.toInt(),
+        isDark = true,
+        animatedStyle = "emerald",
+        is3d = true
+    )
+
+    val animated3dPresets: List<NoxThemePalette> = listOf(
+        neonAurora3d,
+        cyberPulse3d,
+        sunsetGlow3d,
+        emeraldWave3d
+    )
+
     val presets: List<NoxThemePalette> = listOf(
         midnight,
         oceanBlue,
@@ -195,6 +288,10 @@ object NoxThemeCatalog {
             Configuration.UI_MODE_NIGHT_YES
 
         val base = when (settings.themeId) {
+            "anim_aurora" -> neonAurora3d
+            "anim_cyber" -> cyberPulse3d
+            "anim_sunset" -> sunsetGlow3d
+            "anim_emerald" -> emeraldWave3d
             "midnight" -> midnight
             "lavender" -> lavender
             "forest" -> forest

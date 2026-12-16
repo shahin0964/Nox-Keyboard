@@ -125,9 +125,16 @@ fun ThemeStudioScreen(
         val id: String,
         val name: String,
         val dotColor: Color,
-        val palette: NoxThemePalette
+        val palette: NoxThemePalette,
+        val is3dAnimated: Boolean = false
     )
 
+    val animated3dCards = listOf(
+        VisualThemeCard("anim_aurora", "3D Neon Aurora", Color(0xFF22D3EE), NoxThemeCatalog.neonAurora3d, is3dAnimated = true),
+        VisualThemeCard("anim_cyber", "3D Cyber Pulse", Color(0xFFE879F9), NoxThemeCatalog.cyberPulse3d, is3dAnimated = true),
+        VisualThemeCard("anim_sunset", "3D Sunset Glow", Color(0xFFF59E0B), NoxThemeCatalog.sunsetGlow3d, is3dAnimated = true),
+        VisualThemeCard("anim_emerald", "3D Emerald Wave", Color(0xFF10B981), NoxThemeCatalog.emeraldWave3d, is3dAnimated = true)
+    )
     val primaryCards = listOf(
         VisualThemeCard("midnight", "Midnight", Color(0xFFA855F7), NoxThemeCatalog.midnight),
         VisualThemeCard("ocean", "Ocean", Color(0xFF38BDF8), NoxThemeCatalog.oceanBlue),
@@ -255,7 +262,59 @@ fun ThemeStudioScreen(
             // ==================== SUB-TAB CONTENT ====================
             when (selectedSubTab) {
                 0 -> {
-                    // Choose Theme Header
+                    // 3D Animated Themes Section
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF22D3EE), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("3D Animated Themes", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.horizontalGradient(listOf(Color(0xFFD946EF), Color(0xFF06B6D4))))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text("LIVE 3D", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+
+                    animated3dCards.chunked(2).forEach { pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pair.forEach { card ->
+                                val selected = pendingThemeId == card.id
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    MiniKeyboardThemeTile(
+                                        palette = card.palette,
+                                        selected = selected,
+                                        is3dBadge = true,
+                                        onClick = {
+                                            pendingThemeId = card.id
+                                            appliedNotice = false
+                                        }
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(11.dp)
+                                                .clip(CircleShape)
+                                                .background(card.dotColor)
+                                                .border(1.5.dp, Color.White, CircleShape)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(card.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Classic Themes Header
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -580,6 +639,7 @@ private fun DarkFilterPill(
 private fun MiniKeyboardThemeTile(
     palette: NoxThemePalette,
     selected: Boolean,
+    is3dBadge: Boolean = false,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(16.dp)
@@ -606,6 +666,18 @@ private fun MiniKeyboardThemeTile(
                 MiniThemeKey("?123", Modifier.weight(1.4f), Color(palette.functionalKeyBg), Color(palette.keyText))
                 MiniThemeKey("English", Modifier.weight(3.2f), Color(palette.keyBg), Color(palette.keyText))
                 MiniThemeKey("↵", Modifier.weight(1.4f), Color(palette.actionKeyBg), Color(palette.actionKeyText))
+            }
+        }
+
+        if (is3dBadge) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFD946EF), Color(0xFF06B6D4))))
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) {
+                Text("3D", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
 

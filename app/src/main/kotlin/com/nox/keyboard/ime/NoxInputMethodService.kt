@@ -265,6 +265,24 @@ class NoxInputMethodService : InputMethodService(),
         updateSuggestions()
     }
 
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // Prevent typing mismatch when user taps a different cursor position outside composing text
+        if (composingRaw.isNotEmpty() && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            composingRaw.clear()
+            pendingPreKar = null
+            currentInputConnection?.finishComposingText()
+            updateSuggestions()
+        }
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         commitComposingIfNeeded(learn = false)
         keyboardView?.dismissPopups()
@@ -787,13 +805,9 @@ class NoxInputMethodService : InputMethodService(),
                 ToolPanelType.NONE -> Unit
             }
         }
-        val r = 22f * resources.displayMetrics.density
         rootContainer?.apply {
-            background = GradientDrawable().apply {
-                setColor(palette.keyboardBg)
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            }
-            clipToOutline = true
+            setBackgroundColor(palette.keyboardBg)
+            clipToOutline = false
         }
         @Suppress("DEPRECATION")
         runCatching { window?.window?.navigationBarColor = palette.keyboardBg }
@@ -868,13 +882,9 @@ class NoxInputMethodService : InputMethodService(),
             showNumberRow = settings.numberRow,
             actionLabel = editorActionLabel
         )
-        val r = 22f * resources.displayMetrics.density
         rootContainer?.apply {
-            background = GradientDrawable().apply {
-                setColor(palette.keyboardBg)
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            }
-            clipToOutline = true
+            setBackgroundColor(palette.keyboardBg)
+            clipToOutline = false
         }
         @Suppress("DEPRECATION")
         runCatching { window?.window?.navigationBarColor = palette.keyboardBg }
