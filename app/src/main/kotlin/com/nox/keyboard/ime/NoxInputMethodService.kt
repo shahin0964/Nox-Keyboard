@@ -1149,12 +1149,12 @@ class NoxInputMethodService : InputMethodService(),
         onKeyFeedback(true)
         serviceScope.launch {
             val file = withContext(Dispatchers.IO) {
-                BanglaStickerEngine.getOrGenerateGif(this@NoxInputMethodService, item)
+                runCatching { BanglaStickerEngine.getOrGenerateAnimatedGif(this@NoxInputMethodService, item) }.getOrNull()
             }
             if (file != null && file.exists()) {
-                commitMediaFile(file, "image/gif", item.title, item.caption)
+                commitMediaFile(file, "image/gif", item.titleBn, item.fallbackText)
             } else {
-                onInsertText(item.caption)
+                onInsertText(item.fallbackText)
             }
         }
     }
@@ -1163,9 +1163,7 @@ class NoxInputMethodService : InputMethodService(),
         onKeyFeedback(true)
         topStrip?.showStatusPill("Sending GIF…")
         serviceScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                GiphyClient.downloadGifToCache(this@NoxInputMethodService, item)
-            }
+            val file = GiphyClient.downloadGifToCache(this@NoxInputMethodService, item).getOrNull()
             if (file != null && file.exists()) {
                 commitMediaFile(file, "image/gif", item.title, item.gifUrl)
             } else {

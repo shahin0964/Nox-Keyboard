@@ -44,11 +44,14 @@ object StylishFontEngine {
         'h' to 'ɥ', 'i' to 'ᴉ', 'j' to 'ɾ', 'k' to 'ʞ', 'l' to 'l', 'm' to 'ɯ', 'n' to 'u',
         'o' to 'o', 'p' to 'd', 'q' to 'b', 'r' to 'ɹ', 's' to 's', 't' to 'ʇ', 'u' to 'n',
         'v' to 'ʌ', 'w' to 'ʍ', 'x' to 'x', 'y' to 'ʎ', 'z' to 'z',
-        'A' to '∀', 'B' to '𐐒', 'C' to 'Ɔ', 'D' to 'ᗡ', 'E' to 'Ǝ', 'F' to 'Ⅎ', 'G' to 'פ',
+        'A' to '∀', 'B' to 'ᗺ', 'C' to 'Ɔ', 'D' to 'ᗡ', 'E' to 'Ǝ', 'F' to 'Ⅎ', 'G' to 'פ',
         'H' to 'H', 'I' to 'I', 'J' to 'ſ', 'K' to 'ʞ', 'L' to '˥', 'M' to 'W', 'N' to 'N',
         'O' to 'O', 'P' to 'Ԁ', 'Q' to 'Q', 'R' to 'ɹ', 'S' to 'S', 'T' to '⊥', 'U' to '∩',
         'V' to 'Λ', 'W' to 'M', 'X' to 'X', 'Y' to '⅄', 'Z' to 'Z'
     )
+
+    fun findById(id: String): StylishFontSpec =
+        fonts.firstOrNull { it.id == id } ?: fonts.first()
 
     fun transform(text: String, fontId: String): String {
         if (fontId == "normal" || fontId.isBlank() || text.isEmpty()) return text

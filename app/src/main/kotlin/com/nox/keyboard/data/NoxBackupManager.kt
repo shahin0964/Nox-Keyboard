@@ -83,7 +83,7 @@ object NoxBackupManager {
                 val word = obj.optString("word").trim()
                 val shortcut = obj.optString("shortcut").trim()
                 if (word.isNotEmpty()) {
-                    userDictStore.addOrUpdate(word, shortcut)
+                    userDictStore.saveWord(word, shortcut)
                     wordsCount++
                 }
             }
