@@ -18,6 +18,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -97,6 +98,10 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
     private var downY: Float = 0f
     private var lastCursorX: Float = 0f
     private var spaceSwiped: Boolean = false
+    private var spaceSwipeOffsetX: Float = 0f
+    private var keyFadeAlpha: Float = 1f
+    private var spaceGlideAnimator: ValueAnimator? = null
+    private var keyFadeAnimator: ValueAnimator? = null
     private var backspaceSwiped: Boolean = false
     private var longPressTriggered: Boolean = false
 
@@ -324,10 +329,17 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             if (spec.action == KeyAction.SPACE) {
                 spacePaint.color = palette.hintText
                 spacePaint.textSize = 14f * density
+                val slideFraction = (abs(spaceSwipeOffsetX) / (56f * density)).coerceIn(0f, 1f)
+                spacePaint.alpha = ((1f - slideFraction * 0.55f) * 255).toInt().coerceIn(80, 255)
                 val baseY = r.centerY() - (spacePaint.descent() + spacePaint.ascent()) / 2f
-                canvas.drawText(spec.label, r.centerX(), baseY, spacePaint)
+                canvas.save()
+                canvas.clipRect(r.left + 8f * density, r.top, r.right - 8f * density, r.bottom)
+                canvas.drawText(spec.label, r.centerX() + spaceSwipeOffsetX, baseY, spacePaint)
+                canvas.restore()
+                spacePaint.alpha = 255
             } else {
                 labelPaint.color = textColor
+                labelPaint.alpha = if (spec.action == KeyAction.CHARACTER) (keyFadeAlpha * 255).toInt().coerceIn(70, 255) else 255
                 labelPaint.textSize = when {
                     spec.label.length >= 3 -> 14.5f * density
                     spec.isFunctional -> 19.5f * density
@@ -335,6 +347,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 }
                 val baseY = r.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
                 canvas.drawText(spec.label, r.centerX(), baseY, labelPaint)
+                labelPaint.alpha = 255
             }
         }
     }
@@ -392,20 +405,33 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 val y = event.getY(idx)
                 val current = activePointers[primaryPointerId] ?: return true
 
-                // Spacebar horizontal swipe: language switch or cursor step
+                // Spacebar horizontal swipe: live thumb-tracking glide + smooth language switch / cursor step
                 if (current.spec.action == KeyAction.SPACE) {
                     val dx = x - downX
                     if (settings.spaceSwipeMode == SpaceSwipeMode.MOVE_CURSOR) {
-                        val stepPx = 18f * density
+                        val stepPx = 16f * density
                         val delta = x - lastCursorX
+                        spaceSwipeOffsetX = (dx * 0.35f).coerceIn(-36f * density, 36f * density)
+                        invalidate()
                         if (abs(delta) >= stepPx) {
                             spaceSwiped = true
                             listener?.onCursorStep(if (delta > 0) 1 else -1)
+                            listener?.onKeyFeedback(true)
                             lastCursorX = x
                         }
-                    } else if (!spaceSwiped && abs(dx) >= 48f * density) {
-                        spaceSwiped = true
-                        listener?.onSpaceSwipe(if (dx > 0) 1 else -1)
+                    } else {
+                        if (!spaceSwiped) {
+                            spaceSwipeOffsetX = dx.coerceIn(-62f * density, 62f * density)
+                            invalidate()
+                            if (abs(dx) >= 44f * density) {
+                                spaceSwiped = true
+                                val dir = if (dx > 0) 1 else -1
+                                listener?.onKeyFeedback(true)
+                                listener?.onSpaceSwipe(dir)
+                                animateSpaceLabelGlide(fromOffset = -dir * 42f * density)
+                                animateKeyCrossFade()
+                            }
+                        }
                     }
                     return true
                 }
@@ -447,7 +473,14 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                     when (released.spec.action) {
                         KeyAction.CHARACTER -> listener?.onKeyOutput(released.spec.output)
                         KeyAction.BACKSPACE -> Unit // already fired on down/repeat
-                        KeyAction.SPACE -> if (!spaceSwiped) listener?.onAction(KeyAction.SPACE)
+                        KeyAction.SPACE -> {
+                            if (!spaceSwiped) {
+                                listener?.onAction(KeyAction.SPACE)
+                            }
+                            if (spaceSwipeOffsetX != 0f) {
+                                animateSpaceLabelGlide(fromOffset = spaceSwipeOffsetX)
+                            }
+                        }
                         else -> listener?.onAction(released.spec.action)
                     }
                 }
@@ -466,6 +499,32 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun animateSpaceLabelGlide(fromOffset: Float) {
+        spaceGlideAnimator?.cancel()
+        spaceGlideAnimator = ValueAnimator.ofFloat(fromOffset, 0f).apply {
+            duration = 200L
+            interpolator = DecelerateInterpolator(2f)
+            addUpdateListener {
+                spaceSwipeOffsetX = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun animateKeyCrossFade() {
+        keyFadeAnimator?.cancel()
+        keyFadeAnimator = ValueAnimator.ofFloat(0.32f, 1f).apply {
+            duration = 160L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                keyFadeAlpha = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
     }
 
     private fun findKeyInCoreAt(x: Float, y: Float): MeasuredKey? {

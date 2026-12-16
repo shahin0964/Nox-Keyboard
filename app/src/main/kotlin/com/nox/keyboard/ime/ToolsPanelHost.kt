@@ -11,6 +11,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
@@ -70,10 +71,11 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     private var oneHandedActive = false
     private var floatingActive = false
 
-    // Horizontal swipe state for sliding between Menu pages 0 <-> 1 <-> 2
+    // Horizontal swipe state for butter-smooth finger-tracking menu paging
     private var swipeStartX = 0f
     private var swipeStartY = 0f
     private var isHorizontalSwiping = false
+    private var menuGridView: View? = null
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (!isShowingMenu) return super.onInterceptTouchEvent(ev)
@@ -86,7 +88,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_MOVE -> {
                 val dx = abs(ev.x - swipeStartX)
                 val dy = abs(ev.y - swipeStartY)
-                if (dx > 24f * density && dx > dy * 1.2f) {
+                if (dx > 16f * density && dx > dy * 1.15f) {
                     isHorizontalSwiping = true
                     return true
                 }
@@ -100,25 +102,48 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isShowingMenu) return super.onTouchEvent(event)
+        val grid = menuGridView
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 swipeStartX = event.x
                 swipeStartY = event.y
                 return true
             }
+            MotionEvent.ACTION_MOVE -> {
+                val rawDx = event.x - swipeStartX
+                // Rubber-band resistance on page 0 (right drag) and page 2 (left drag)
+                val atEdge = (menuPage == 0 && rawDx > 0f) || (menuPage == 2 && rawDx < 0f)
+                val visualDx = if (atEdge) rawDx * 0.28f else rawDx
+                grid?.translationX = visualDx
+                grid?.alpha = (1f - (abs(visualDx) / (width.coerceAtLeast(1) * 1.3f))).coerceIn(0.45f, 1f)
+                return true
+            }
             MotionEvent.ACTION_UP -> {
                 val dx = event.x - swipeStartX
-                if (abs(dx) > 36f * density) {
-                    val nextPage = if (dx < 0) (menuPage + 1).coerceAtMost(2) else (menuPage - 1).coerceAtLeast(0)
-                    if (nextPage != menuPage) {
-                        menuPage = nextPage
-                        showMenu(palette, currentActiveLayout, oneHandedActive, floatingActive)
-                    }
+                val threshold = maxOf(42f * density, width * 0.18f)
+                val nextPage = when {
+                    dx < -threshold && menuPage < 2 -> menuPage + 1
+                    dx > threshold && menuPage > 0 -> menuPage - 1
+                    else -> menuPage
+                }
+                if (nextPage != menuPage) {
+                    val slideDir = if (nextPage > menuPage) -1 else 1
+                    menuPage = nextPage
+                    showMenu(palette, currentActiveLayout, oneHandedActive, floatingActive, animateFromDir = slideDir)
+                } else {
+                    // Smooth spring-back to center
+                    grid?.animate()
+                        ?.translationX(0f)
+                        ?.alpha(1f)
+                        ?.setDuration(190L)
+                        ?.setInterpolator(DecelerateInterpolator(1.8f))
+                        ?.start()
                 }
                 isHorizontalSwiping = false
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                grid?.animate()?.translationX(0f)?.alpha(1f)?.setDuration(160L)?.start()
                 isHorizontalSwiping = false
                 return true
             }
@@ -249,7 +274,8 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         newPalette: NoxThemePalette,
         activeLayout: KeyboardLayoutId,
         isOneHanded: Boolean = oneHandedActive,
-        isFloating: Boolean = floatingActive
+        isFloating: Boolean = floatingActive,
+        animateFromDir: Int = 0 // -1 = slide in from right, +1 = slide in from left
     ) {
         palette = newPalette
         isShowingMenu = true
@@ -370,9 +396,21 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 }
             })
         }
+        menuGridView = grid
+        if (animateFromDir != 0) {
+            val startOffset = (if (animateFromDir < 0) 1f else -1f) * (width.takeIf { it > 0 } ?: (320 * density).toInt()) * 0.38f
+            grid.translationX = startOffset
+            grid.alpha = 0.25f
+            grid.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(220L)
+                .setInterpolator(DecelerateInterpolator(2f))
+                .start()
+        }
         root.addView(grid)
 
-        // Bottom Footer: Centered 3 Pagination Dots (• • •) + Outlined Pill Edit (✎) button
+        // Bottom Footer: Centered 3 Pagination Dots (active dot expands into pill!) + Outlined Pill Edit button
         val footer = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (42 * density).toInt())
         }
@@ -383,19 +421,24 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.CENTER)
         }
         for (p in pages.indices) {
-            val dotSize = (if (p == currentPage) 9 else 7) * density
+            val active = p == currentPage
+            val dotW = ((if (active) 20 else 7) * density).toInt()
+            val dotH = (7 * density).toInt()
             val dotWrap = FrameLayout(context).apply {
-                setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                setPadding((6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
                 setOnClickListener {
-                    menuPage = p
-                    showMenu(palette, activeLayout, oneHandedActive, floatingActive)
+                    if (p != menuPage) {
+                        val dir = if (p > menuPage) -1 else 1
+                        menuPage = p
+                        showMenu(palette, activeLayout, oneHandedActive, floatingActive, animateFromDir = dir)
+                    }
                 }
             }
             dotWrap.addView(View(context).apply {
-                layoutParams = LayoutParams(dotSize.toInt(), dotSize.toInt(), Gravity.CENTER)
+                layoutParams = LayoutParams(dotW, dotH, Gravity.CENTER)
                 background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(if (p == currentPage) palette.keyText else palette.hintText)
+                    cornerRadius = 4f * density
+                    setColor(if (active) palette.actionKeyBg else palette.hintText)
                 }
             })
             dotsRow.addView(dotWrap)

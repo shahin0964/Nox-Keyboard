@@ -227,7 +227,7 @@ fun PrivacyScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Privacy Guarantee", color = Color(0xFF67E8F9), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                 listOf(
-                    "100% offline typing engine — zero internet permission",
+                    "100% offline typing engine — internet used ONLY when you tap Translate",
                     "Zero keystroke logging, zero ad SDKs, zero trackers",
                     "Password & PIN fields disable suggestions & learning",
                     "OTPs & card numbers excluded from clipboard history"

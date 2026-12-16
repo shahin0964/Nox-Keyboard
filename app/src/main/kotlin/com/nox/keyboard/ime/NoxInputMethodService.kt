@@ -41,19 +41,23 @@ import com.nox.keyboard.data.UserDictionaryStore
 import com.nox.keyboard.engine.AvroPhoneticEngine
 import com.nox.keyboard.engine.BengaliLayouts
 import com.nox.keyboard.engine.SuggestionEngine
+import com.nox.keyboard.engine.TranslateEngine
 import com.nox.keyboard.ui.MainActivity
 import com.nox.keyboard.ui.VoicePermissionActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class NoxInputMethodService : InputMethodService(),
     NoxCanvasKeyboardView.Listener,
     TopStripView.Listener,
-    ToolsPanelHost.Listener {
+    ToolsPanelHost.Listener,
+    TranslateBarView.Listener {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -64,8 +68,14 @@ class NoxInputMethodService : InputMethodService(),
 
     private var rootContainer: LinearLayout? = null
     private var topStrip: TopStripView? = null
+    private var translateBar: TranslateBarView? = null
     private var keyboardView: NoxCanvasKeyboardView? = null
     private var panelHost: ToolsPanelHost? = null
+
+    private var isTranslateMode: Boolean = false
+    private val translateBuffer = StringBuilder()
+    private var lastTranslatedOutput: String = ""
+    private var translateJob: Job? = null
 
     private var settings: NoxSettings = NoxSettings()
     private var palette: NoxThemePalette = NoxThemeCatalog.classicDark
@@ -162,6 +172,10 @@ class NoxInputMethodService : InputMethodService(),
         val strip = TopStripView(this).apply {
             listener = this@NoxInputMethodService
         }
+        val tBar = TranslateBarView(this).apply {
+            listener = this@NoxInputMethodService
+            visibility = View.GONE
+        }
         val kb = NoxCanvasKeyboardView(this).apply {
             listener = this@NoxInputMethodService
             layoutParams = LinearLayout.LayoutParams(
@@ -179,6 +193,7 @@ class NoxInputMethodService : InputMethodService(),
         }
 
         root.addView(strip)
+        root.addView(tBar)
         root.addView(kb)
         root.addView(host)
 
@@ -199,6 +214,7 @@ class NoxInputMethodService : InputMethodService(),
 
         rootContainer = root
         topStrip = strip
+        translateBar = tBar
         keyboardView = kb
         panelHost = host
 
@@ -284,6 +300,9 @@ class NoxInputMethodService : InputMethodService(),
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        if (isTranslateMode) {
+            closeTranslateMode(commit = true)
+        }
         commitComposingIfNeeded(learn = false)
         keyboardView?.dismissPopups()
         stopVoiceRecognition()
@@ -294,6 +313,10 @@ class NoxInputMethodService : InputMethodService(),
     // ==================== NoxCanvasKeyboardView.Listener ====================
 
     override fun onKeyOutput(text: String) {
+        if (isTranslateMode) {
+            handleTranslateKeyOutput(text)
+            return
+        }
         val ic = currentInputConnection ?: return
 
         // Handle Jatiyo smart pre-kar reordering (ি, ে, ৈ typed before consonant)
@@ -370,6 +393,10 @@ class NoxInputMethodService : InputMethodService(),
             }
 
             KeyAction.BACKSPACE -> {
+                if (isTranslateMode) {
+                    handleTranslateBackspace()
+                    return
+                }
                 if (pendingPreKar != null) {
                     pendingPreKar = null
                     ic.setComposingText("", 1)
@@ -400,6 +427,10 @@ class NoxInputMethodService : InputMethodService(),
             }
 
             KeyAction.SPACE -> {
+                if (isTranslateMode) {
+                    handleTranslateSpace()
+                    return
+                }
                 val now = System.currentTimeMillis()
                 val hadComposing = composingRaw.isNotEmpty()
                 commitComposingIfNeeded(learn = true)
@@ -428,6 +459,10 @@ class NoxInputMethodService : InputMethodService(),
             }
 
             KeyAction.ENTER -> {
+                if (isTranslateMode) {
+                    onTranslateCommitNow()
+                    return
+                }
                 commitComposingIfNeeded(learn = true)
                 val handled = when (currentImeAction) {
                     EditorInfo.IME_ACTION_SEARCH,
@@ -759,9 +794,164 @@ class NoxInputMethodService : InputMethodService(),
         panelHost?.showVoice(palette, "Tap the button below to speak (${activeLayout.spaceLabel})", false)
     }
 
+    // ==================== TranslateBarView.Listener ====================
+
+    override fun onTranslateClose() {
+        onKeyFeedback(true)
+        closeTranslateMode(commit = true)
+    }
+
+    override fun onTranslateLanguagesChanged(sourceCode: String, targetCode: String) {
+        onKeyFeedback(true)
+        scheduleLiveTranslation(immediate = true)
+    }
+
+    override fun onTranslateCommitNow() {
+        onKeyFeedback(true)
+        val ic = currentInputConnection
+        if (ic != null) {
+            val finalOut = lastTranslatedOutput.ifBlank { getFullTranslateSourceText() }
+            if (finalOut.isNotBlank()) {
+                ic.commitText("$finalOut ", 1)
+            } else {
+                ic.finishComposingText()
+            }
+        }
+        translateJob?.cancel()
+        translateBuffer.clear()
+        composingRaw.clear()
+        lastTranslatedOutput = ""
+        translateBar?.updateBuffer("", "")
+    }
+
+    private fun openTranslateMode() {
+        if (isSensitiveField) {
+            topStrip?.showStatusPill("Translate disabled in password fields")
+            return
+        }
+        commitComposingIfNeeded(learn = true)
+        isTranslateMode = true
+        activePanel = ToolPanelType.NONE
+        translateBuffer.clear()
+        composingRaw.clear()
+        lastTranslatedOutput = ""
+        topStrip?.visibility = View.GONE
+        panelHost?.visibility = View.GONE
+        keyboardView?.visibility = View.VISIBLE
+        translateBar?.apply {
+            applyTheme(palette)
+            updateBuffer("", "")
+            visibility = View.VISIBLE
+        }
+    }
+
+    private fun closeTranslateMode(commit: Boolean) {
+        translateJob?.cancel()
+        if (commit && lastTranslatedOutput.isNotBlank()) {
+            currentInputConnection?.commitText(lastTranslatedOutput, 1)
+        } else {
+            currentInputConnection?.finishComposingText()
+        }
+        isTranslateMode = false
+        translateBuffer.clear()
+        composingRaw.clear()
+        lastTranslatedOutput = ""
+        translateBar?.visibility = View.GONE
+        topStrip?.visibility = View.VISIBLE
+        topStrip?.applyTheme(palette, ToolPanelType.NONE)
+    }
+
+    private fun getFullTranslateSourceText(): String {
+        val tail = if (composingRaw.isNotEmpty() && activeLayout == KeyboardLayoutId.BN_AVRO) {
+            AvroPhoneticEngine.transliterate(composingRaw.toString())
+        } else {
+            composingRaw.toString()
+        }
+        return translateBuffer.toString() + tail
+    }
+
+    private fun handleTranslateKeyOutput(text: String) {
+        val isWordChar = text.length == 1 && (text[0].isLetter() || text[0] in '\u0980'..'\u09FF')
+        if (symbolPage == 0 && activeLayout == KeyboardLayoutId.BN_AVRO && (isWordChar || text in listOf("`", "^", ":"))) {
+            composingRaw.append(text)
+        } else {
+            if (composingRaw.isNotEmpty()) {
+                translateBuffer.append(
+                    if (activeLayout == KeyboardLayoutId.BN_AVRO) AvroPhoneticEngine.transliterate(composingRaw.toString())
+                    else composingRaw.toString()
+                )
+                composingRaw.clear()
+            }
+            translateBuffer.append(text)
+        }
+        if (shifted && !capsLocked) {
+            shifted = false
+            refreshKeyboardUi()
+        }
+        scheduleLiveTranslation(immediate = false)
+    }
+
+    private fun handleTranslateSpace() {
+        if (composingRaw.isNotEmpty()) {
+            translateBuffer.append(
+                if (activeLayout == KeyboardLayoutId.BN_AVRO) AvroPhoneticEngine.transliterate(composingRaw.toString())
+                else composingRaw.toString()
+            )
+            composingRaw.clear()
+        }
+        translateBuffer.append(' ')
+        scheduleLiveTranslation(immediate = true)
+    }
+
+    private fun handleTranslateBackspace() {
+        if (composingRaw.isNotEmpty()) {
+            composingRaw.deleteCharAt(composingRaw.length - 1)
+        } else if (translateBuffer.isNotEmpty()) {
+            translateBuffer.deleteCharAt(translateBuffer.length - 1)
+        } else {
+            currentInputConnection?.deleteSurroundingText(1, 0)
+            return
+        }
+        scheduleLiveTranslation(immediate = false)
+    }
+
+    private fun scheduleLiveTranslation(immediate: Boolean) {
+        val sourceText = getFullTranslateSourceText()
+        if (sourceText.isBlank()) {
+            translateJob?.cancel()
+            lastTranslatedOutput = ""
+            currentInputConnection?.setComposingText("", 1)
+            translateBar?.updateBuffer("", "")
+            return
+        }
+        translateBar?.updateBuffer(sourceText, "…")
+        translateJob?.cancel()
+        translateJob = serviceScope.launch {
+            if (!immediate) delay(420L)
+            val bar = translateBar ?: return@launch
+            val result = TranslateEngine.translate(sourceText, bar.sourceCode(), bar.targetCode())
+            result.onSuccess { translated ->
+                lastTranslatedOutput = translated
+                currentInputConnection?.setComposingText(translated, 1)
+                bar.updateBuffer(sourceText, "✓")
+            }.onFailure {
+                lastTranslatedOutput = sourceText
+                currentInputConnection?.setComposingText(sourceText, 1)
+                bar.updateBuffer(sourceText, "Offline")
+            }
+        }
+    }
+
     // ==================== Internal helpers ====================
 
     private fun openPanel(panel: ToolPanelType) {
+        if (panel == ToolPanelType.TRANSLATE) {
+            openTranslateMode()
+            return
+        }
+        if (isTranslateMode) {
+            closeTranslateMode(commit = true)
+        }
         if (activePanel == ToolPanelType.VOICE && panel != ToolPanelType.VOICE) {
             stopVoiceRecognition()
         }
@@ -812,6 +1002,7 @@ class NoxInputMethodService : InputMethodService(),
         @Suppress("DEPRECATION")
         runCatching { window?.window?.navigationBarColor = palette.keyboardBg }
         topStrip?.applyTheme(palette, activePanel)
+        translateBar?.applyTheme(palette)
         updateSuggestions()
     }
 
@@ -889,6 +1080,7 @@ class NoxInputMethodService : InputMethodService(),
         @Suppress("DEPRECATION")
         runCatching { window?.window?.navigationBarColor = palette.keyboardBg }
         topStrip?.applyTheme(palette, activePanel)
+        translateBar?.applyTheme(palette)
         keyboardView?.updateState(
             newRows = rows,
             newPalette = palette,

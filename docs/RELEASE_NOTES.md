@@ -1,20 +1,18 @@
-# Nox Keyboard — Release Notes (v1.0.8)
+# Nox Keyboard — Release Notes (v1.0.9)
 
 **Application:** Nox Keyboard  
 **Package Name:** `com.nox.keyboard`  
-**Version:** `1.0.8` (`versionCode = 13`)
+**Version:** `1.0.9` (`versionCode = 14`)
 
 ---
 
-## Fixed
-- **Typing Accuracy & Mismatch Fix (`NoxCanvasKeyboardView`, `NoxInputMethodService`):** Added inner-core key hysteresis (`findKeyInCoreAt`) during `ACTION_MOVE` to prevent accidental neighbor-key switches during fast typing, and implemented `onUpdateSelection()` to reset composing buffers whenever the cursor jumps to another position in the editor.
-- **Compact Suggestion Pill Width (`TopStripView`):** Fixed single-word / unknown-word suggestions (like `"ait"`) stretching across the entire top bar—suggestion chips now render in sleek, compact centered pills (`56dp–128dp`).
-- **Restored Flat Keyboard Top Edge:** Removed the `22dp` rounded top corners from `rootContainer` and `TopStripView` to restore the clean edge-to-edge keyboard shape.
-
 ## Added
-- **4 Live Animated 3D Keyboard Themes (`NoxThemePalette`, `NoxCanvasKeyboardView`, `ThemeStudioScreen`):** Added `3D Neon Aurora`, `3D Cyber Pulse`, `3D Sunset Glow`, and `3D Emerald Wave` with live flowing radial gradient waves and 3D raised beveled keycaps with neon specular rims.
-- **11 Properly Categorized Emoji Tabs (600+ Emojis):** Separated emojis into dedicated categories—Smileys (`😀`), People & Gestures (`👋`), Hearts & Symbols (`❤️`), Animals (`🐶`), Nature & Weather (`🌸`), Food & Drink (`🍔`), Sports (`⚽`), Travel (`✈️`), Objects & Tech (`💡`), **Dedicated Flags (`🇧🇩` — 60+ flags)**, and Kaomoji (`^_^`).
+- **Gboard-Style Inline Live Translate (`TranslateBarView`, `TranslateEngine`):** Tapping `文A` opens a compact Live Translate bar directly above the active keyboard (`Detect / বাংলা / English / हिन्दी / العربية / اردو / Español / Français / Deutsch / 日本語 / 한국어` + `⇄` Swap). As you type in Bangla (Avro, Probhat, Jatiyo) or English, your text translates in real time and inserts directly into the target app's text field (`✓` or Enter commits cleanly; disabled automatically in password/PIN fields; includes offline fallback for common Bangla ↔ English phrases).
 
 ## Updated
-- **3D Raised Glossy Keyboard & Companion App UI (`TopStripView`, `ToolsPanelHost`, `NoxUiKit`, `SettingsHomeScreen`):** Upgraded all keyboard toolbar buttons, 3-page menu pills, and companion app pastel cards/badges with tactile 3D bottom bevel depth and glossy top specular rims.
-- **Version Metadata:** Incremented version to `1.0.8` (`versionCode = 13`).
+- **Butter-Smooth Finger-Tracking Menu Swipe (`ToolsPanelHost`):** Upgraded the 3-page Four-Square menu with live 1:1 finger-tracking `translationX` drag, rubber-band edge resistance, smooth `DecelerateInterpolator` slide-in/out animations, spring-back physics, and pill-expanding pagination dots.
+- **Fluid Spacebar Language & Cursor Glide (`NoxCanvasKeyboardView`):** Added live thumb-tracking Spacebar label glide (`spaceSwipeOffsetX`), smooth 200ms glide-to-center `ValueAnimator`, gentle haptic tick, and 160ms key-label cross-fade—eliminating robotic snapping.
+- **Version Metadata:** Incremented version to `1.0.9` (`versionCode = 14`).
+
+## Fixed
+- **Privacy Disclosure Alignment:** Updated `PrivacyScreen` copy to reflect that internet access is strictly limited to explicit user-triggered Translate requests while all typing remains 100% offline.
