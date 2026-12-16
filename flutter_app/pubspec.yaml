@@ -1,7 +1,7 @@
 name: nox_keyboard_companion
 description: Flutter companion application for Nox Keyboard (com.nox.keyboard) by Nox Studios.
 publish_to: 'none'
-version: 0.1.1+2
+version: 0.1.2+3
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
