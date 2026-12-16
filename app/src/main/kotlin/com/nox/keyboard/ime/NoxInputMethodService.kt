@@ -514,67 +514,108 @@ class NoxInputMethodService : InputMethodService(),
     }
 
     override fun onTogglePanel(panel: ToolPanelType) {
+        onKeyFeedback(true)
         val next = if (activePanel == panel) ToolPanelType.NONE else panel
         openPanel(next)
     }
 
     override fun onOpenSettings() {
+        onKeyFeedback(true)
+        openPanel(ToolPanelType.NONE)
+        requestHideSelf(0)
         val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("start_screen", "settings")
         }
         startActivity(intent)
     }
 
     override fun onQuickLanguageSwitch() {
+        onKeyFeedback(true)
+        if (activePanel != ToolPanelType.NONE) {
+            openPanel(ToolPanelType.NONE)
+        }
         cycleLanguage(1)
+        topStrip?.showStatusPill(activeLayout.displayName)
     }
 
     // ==================== ToolsPanelHost.Listener ====================
 
     override fun onOpenThemes() {
+        onKeyFeedback(true)
+        openPanel(ToolPanelType.NONE)
+        requestHideSelf(0)
         val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra("start_screen", "themes")
         }
         startActivity(intent)
     }
 
+    override fun onOpenCustomize() {
+        onKeyFeedback(true)
+        openPanel(ToolPanelType.NONE)
+        requestHideSelf(0)
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("start_screen", "customize")
+        }
+        startActivity(intent)
+    }
+
     override fun onToggleOneHanded() {
+        onKeyFeedback(true)
         oneHandedMode = !oneHandedMode
         if (oneHandedMode) floatingMode = false
         applyKeyboardLayoutMode()
         openPanel(ToolPanelType.NONE)
+        topStrip?.showStatusPill(if (oneHandedMode) "One-handed: ON" else "One-handed: OFF")
     }
 
     override fun onToggleFloating() {
+        onKeyFeedback(true)
         floatingMode = !floatingMode
         if (floatingMode) oneHandedMode = false
         applyKeyboardLayoutMode()
         openPanel(ToolPanelType.NONE)
+        topStrip?.showStatusPill(if (floatingMode) "Floating: ON" else "Floating: OFF")
     }
 
     override fun onCycleResize() {
+        onKeyFeedback(true)
         val nextScale = when {
             settings.heightScalePercent < 95 -> 100
             settings.heightScalePercent < 110 -> 115
             settings.heightScalePercent < 122 -> 125
             else -> 90
         }
+        settings = settings.copy(heightScalePercent = nextScale)
+        openPanel(ToolPanelType.NONE)
+        refreshKeyboardUi()
+        keyboardView?.requestLayout()
+        rootContainer?.requestLayout()
+        topStrip?.showStatusPill("Height: $nextScale%")
         serviceScope.launch {
             prefsRepo.updateInt(NoxPreferencesRepository.Keys.HEIGHT_SCALE, nextScale)
         }
-        openPanel(ToolPanelType.NONE)
     }
 
     override fun onUndo() {
-        val ic = currentInputConnection ?: return
-        val now = android.os.SystemClock.uptimeMillis()
-        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
-        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+        onKeyFeedback(true)
+        val ic = currentInputConnection
+        if (ic != null) {
+            val now = android.os.SystemClock.uptimeMillis()
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+        }
         openPanel(ToolPanelType.NONE)
+        topStrip?.showStatusPill("Undo")
     }
 
     override fun onShareApp() {
+        onKeyFeedback(true)
+        openPanel(ToolPanelType.NONE)
+        requestHideSelf(0)
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "Nox Keyboard")
@@ -584,10 +625,10 @@ class NoxInputMethodService : InputMethodService(),
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { startActivity(chooser) }
-        openPanel(ToolPanelType.NONE)
     }
 
     override fun onOpenSymbols() {
+        onKeyFeedback(true)
         symbolPage = 1
         openPanel(ToolPanelType.NONE)
         refreshKeyboardUi()
@@ -616,6 +657,9 @@ class NoxInputMethodService : InputMethodService(),
             }
         }
         kb.layoutParams = lp
+        kb.requestLayout()
+        kb.invalidate()
+        rootContainer?.requestLayout()
     }
 
     override fun onInsertText(text: String) {

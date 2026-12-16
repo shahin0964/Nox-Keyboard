@@ -1,22 +1,20 @@
-# Nox Keyboard — Release Notes (v1.0.4)
+# Nox Keyboard — Release Notes (v1.0.5)
 
 **Application:** Nox Keyboard  
 **Package Name:** `com.nox.keyboard`  
-**Version:** `1.0.4` (`versionCode = 9`)
+**Version:** `1.0.5` (`versionCode = 10`)
 
 ---
 
-## Added
-- **Dedicated `CustomizeKeyboardScreen` (`Customize` Tab):** Live interactive keyboard preview with direct controls for Keyboard Height, Key Borders, Number Row, Corner Hint Labels, Key Popup, Spacebar Swipe Action, Custom Accent Colors, and Gallery Photo Background.
-- **Modular Settings Hub (`SettingsHubScreen`):** Split `Settings` into 6 separate clickable pastel pill rows (`Languages & Layouts`, `Smart Typing & Dictionary`, `Clipboard`, `Sound & Vibration`, `Privacy & Security`, `About Nox Keyboard`), each opening its own dedicated inner settings page.
-- **3-Page Pill-Shaped Four-Square (`⊞`) Keyboard Menu:** Full-pill 2-column cards with bottom pagination dots (`• • •`) and edit (`✎`) button:
-  - Page 1: `Emoji ›`, `One-handed`, `Text editing ›`, `Share Nox`, `Resize`, `Floating`
-  - Page 2: `Undo`, `Next language`, `Clipboard ›`, `Sticker ›`, `Symbols ›`, `Voice ›`
-  - Page 3: `Theme ›` (deep-links directly to Theme Studio)
+## Fixed
+- **Smooth Horizontal Swipe on 3-Page Keyboard Menu (`ToolsPanelHost`):** Implemented `onInterceptTouchEvent` and `onTouchEvent` horizontal swipe detection so sliding left or right smoothly flips between Page 1, Page 2, and Page 3 (in addition to tapping the `• • •` pagination dots).
+- **Working Settings, Themes, Customize & Share Buttons From IME:** Added `android:launchMode="singleTop"` + `onNewIntent()` deep-linking in `MainActivity` and `requestHideSelf(0)` in `NoxInputMethodService` so tapping `⚙`, `Theme ›`, `✎`, or `Share Nox` immediately hides the keyboard and opens the exact target screen even when the Nox Keyboard app is already open.
+- **Instant Live Resize, One-Handed & Floating Modes:** Applied in-memory state updates with immediate `requestLayout()` + `invalidate()` so `Resize`, `One-handed`, and `Floating` visually apply on the first tap without delay.
+- **Instant Language Switch Feedback (`文A`):** Tapping `文A` closes any open tool panel, switches layout immediately, and displays a crisp status pill (`English`, `বাংলা (অভ্র ফোনেটিক)`, `প্রভাত`, `জাতীয়`).
 
 ## Updated
-- **Clean 5-Icon Keyboard Top Toolbar (`TopStripView`):** Refined top strip to `⊞` (turns into tinted circular `✕` when a panel is open), `⚙` Settings, `文A` Language Switch, `📋` Clipboard, and circular `🎤` Microphone.
-- **Version Metadata:** Incremented version to `1.0.4` (`versionCode = 9`).
+- **Individual Pill-Shaped Toolbar & Panel Controls (`TopStripView`, `ToolsPanelHost`):** Styled every top-bar action and every tool panel option (Menu, Text Editing, Clipboard) as its own distinct pill button with press-state highlight (`StateListDrawable`) and haptic feedback.
+- **Version Metadata:** Incremented version to `1.0.5` (`versionCode = 10`).
 
-## Fixed
-- **Removed Shadow Board Behind Bottom Navigation Bar:** Removed elevation `.shadow(...)` from `NoxBottomBar` so the floating 5-tab glowing glass dock sits cleanly without a dark shadow box behind it.
+## Added
+- **Status Pill Banner (`TopStripView.showStatusPill`):** Brief visual confirmation pill on the top strip when switching languages, resizing keyboard height, or toggling One-handed / Floating / Undo.

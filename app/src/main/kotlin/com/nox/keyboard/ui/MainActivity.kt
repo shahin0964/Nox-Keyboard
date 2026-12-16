@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefsRepo: NoxPreferencesRepository
     private lateinit var userDictStore: UserDictionaryStore
     private lateinit var clipboardStore: ClipboardStore
+    private val deepLinkScreen = mutableStateOf<AppScreen?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,7 +65,7 @@ class MainActivity : ComponentActivity() {
         userDictStore = UserDictionaryStore(this)
         clipboardStore = ClipboardStore(this)
 
-        val initialScreen = if (intent?.getStringExtra("start_screen") == "themes") AppScreen.THEMES else AppScreen.HOME
+        val initialScreen = parseStartScreen(intent)
 
         setContent {
             NoxAppTheme {
@@ -76,10 +77,28 @@ class MainActivity : ComponentActivity() {
                         prefsRepo = prefsRepo,
                         userDictStore = userDictStore,
                         clipboardStore = clipboardStore,
-                        initialScreen = initialScreen
+                        initialScreen = initialScreen,
+                        deepLinkScreen = deepLinkScreen.value,
+                        onDeepLinkConsumed = { deepLinkScreen.value = null }
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        deepLinkScreen.value = parseStartScreen(intent)
+    }
+
+    private fun parseStartScreen(intent: Intent?): AppScreen {
+        return when (intent?.getStringExtra("start_screen")) {
+            "themes" -> AppScreen.THEMES
+            "settings" -> AppScreen.SETTINGS
+            "customize" -> AppScreen.CUSTOMIZE
+            "fonts" -> AppScreen.FONTS
+            else -> AppScreen.HOME
         }
     }
 
@@ -121,7 +140,9 @@ private fun NoxCompanionRoot(
     prefsRepo: NoxPreferencesRepository,
     userDictStore: UserDictionaryStore,
     clipboardStore: ClipboardStore,
-    initialScreen: AppScreen = AppScreen.HOME
+    initialScreen: AppScreen = AppScreen.HOME,
+    deepLinkScreen: AppScreen? = null,
+    onDeepLinkConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by prefsRepo.settingsFlow.collectAsState(initial = NoxSettings())
@@ -144,6 +165,13 @@ private fun NoxCompanionRoot(
 
     var currentScreen by remember {
         mutableStateOf(initialScreen)
+    }
+
+    androidx.compose.runtime.LaunchedEffect(deepLinkScreen) {
+        if (deepLinkScreen != null) {
+            currentScreen = deepLinkScreen
+            onDeepLinkConsumed()
+        }
     }
 
     val settingsSubScreens = setOf(

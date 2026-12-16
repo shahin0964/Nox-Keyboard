@@ -3,9 +3,11 @@ package com.nox.keyboard.ime
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.GridLayout
@@ -16,6 +18,7 @@ import com.nox.keyboard.data.ClipboardItem
 import com.nox.keyboard.data.KeyboardLayoutId
 import com.nox.keyboard.data.NoxThemeCatalog
 import com.nox.keyboard.data.NoxThemePalette
+import kotlin.math.abs
 
 /**
  * Same-height inline panel container for Ridmik/Gboard tools:
@@ -33,6 +36,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         fun onSelectPanel(panel: ToolPanelType)
         fun onOpenSettings()
         fun onOpenThemes()
+        fun onOpenCustomize()
         fun onToggleOneHanded()
         fun onToggleFloating()
         fun onCycleResize()
@@ -55,8 +59,80 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     private var selectedEmojiCategory = 0
     private var selectingMode = false
     private var menuPage = 0 // 0, 1, 2
+    private var isShowingMenu = false
+    private var currentActiveLayout: KeyboardLayoutId = KeyboardLayoutId.ENGLISH
     private var oneHandedActive = false
     private var floatingActive = false
+
+    // Horizontal swipe state for sliding between Menu pages 0 <-> 1 <-> 2
+    private var swipeStartX = 0f
+    private var swipeStartY = 0f
+    private var isHorizontalSwiping = false
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (!isShowingMenu) return super.onInterceptTouchEvent(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeStartX = ev.x
+                swipeStartY = ev.y
+                isHorizontalSwiping = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = abs(ev.x - swipeStartX)
+                val dy = abs(ev.y - swipeStartY)
+                if (dx > 24f * density && dx > dy * 1.2f) {
+                    isHorizontalSwiping = true
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                isHorizontalSwiping = false
+            }
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isShowingMenu) return super.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeStartX = event.x
+                swipeStartY = event.y
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val dx = event.x - swipeStartX
+                if (abs(dx) > 36f * density) {
+                    val nextPage = if (dx < 0) (menuPage + 1).coerceAtMost(2) else (menuPage - 1).coerceAtLeast(0)
+                    if (nextPage != menuPage) {
+                        menuPage = nextPage
+                        showMenu(palette, currentActiveLayout, oneHandedActive, floatingActive)
+                    }
+                }
+                isHorizontalSwiping = false
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                isHorizontalSwiping = false
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun makePillStateBg(normal: Int, pressed: Int, radiusDp: Float = 28f): StateListDrawable {
+        val r = radiusDp * density
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
+                setColor(pressed)
+                cornerRadius = r
+            })
+            addState(intArrayOf(), GradientDrawable().apply {
+                setColor(normal)
+                cornerRadius = r
+            })
+        }
+    }
 
     private val emojiCategories = listOf(
         "😀" to listOf(
@@ -101,6 +177,8 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         isFloating: Boolean = floatingActive
     ) {
         palette = newPalette
+        isShowingMenu = true
+        currentActiveLayout = activeLayout
         oneHandedActive = isOneHanded
         floatingActive = isFloating
         setBackgroundColor(palette.keyboardBg)
@@ -166,10 +244,11 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding((16 * density).toInt(), (14 * density).toInt(), (14 * density).toInt(), (14 * density).toInt())
-                background = GradientDrawable().apply {
-                    setColor(if (pill.highlighted) palette.actionKeyBg else palette.keyBg)
-                    cornerRadius = 28f * density
-                }
+                background = makePillStateBg(
+                    normal = if (pill.highlighted) palette.actionKeyBg else palette.keyBg,
+                    pressed = palette.keyPressedBg,
+                    radiusDp = 28f
+                )
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = 0
                     height = LayoutParams.WRAP_CONTENT
@@ -256,7 +335,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 cornerRadius = 17f * density
                 setStroke((1.5f * density).toInt(), palette.hintText)
             }
-            setOnClickListener { listener?.onOpenSettings() }
+            setOnClickListener { listener?.onOpenCustomize() }
         }
         footer.addView(editBtn)
 
@@ -266,6 +345,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
 
     fun showEmoji(newPalette: NoxThemePalette) {
         palette = newPalette
+        isShowingMenu = false
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 
@@ -332,6 +412,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
 
     fun showClipboard(newPalette: NoxThemePalette, items: List<ClipboardItem>, enabled: Boolean) {
         palette = newPalette
+        isShowingMenu = false
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 
@@ -422,6 +503,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
 
     fun showTextEdit(newPalette: NoxThemePalette) {
         palette = newPalette
+        isShowingMenu = false
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 
@@ -439,10 +521,11 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 setTextColor(if (highlighted) palette.actionKeyText else palette.keyText)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = GradientDrawable().apply {
-                    setColor(if (highlighted) palette.actionKeyBg else palette.keyBg)
-                    cornerRadius = 10f * density
-                }
+                background = makePillStateBg(
+                    normal = if (highlighted) palette.actionKeyBg else palette.keyBg,
+                    pressed = palette.keyPressedBg,
+                    radiusDp = 24f
+                )
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = 0
                     height = 0
@@ -477,6 +560,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
 
     fun showVoice(newPalette: NoxThemePalette, statusText: String, listening: Boolean) {
         palette = newPalette
+        isShowingMenu = false
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 
