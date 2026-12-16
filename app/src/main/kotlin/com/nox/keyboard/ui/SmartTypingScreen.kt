@@ -1,47 +1,33 @@
 package com.nox.keyboard.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Book
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SpaceBar
 import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.TextFields
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nox.keyboard.data.NoxPreferencesRepository
 import com.nox.keyboard.data.NoxSettings
 import com.nox.keyboard.data.UserDictionaryStore
+import com.nox.keyboard.engine.ContactsSuggestionProvider
 import kotlinx.coroutines.launch
 
 @Composable
@@ -52,14 +38,25 @@ fun SmartTypingScreen(
     onBack: () -> Unit,
     onNavigate: (AppScreen) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var words by remember { mutableStateOf(userDictStore.getAllWords()) }
-    var newWord by remember { mutableStateOf("") }
-    var newShortcut by remember { mutableStateOf("") }
+    val savedCount = remember { userDictStore.getAllWords().size }
+    var hasContactsPerm by remember {
+        mutableStateOf(ContactsSuggestionProvider.hasContactsPermission(context))
+    }
+
+    val contactsPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasContactsPerm = granted
+        scope.launch {
+            prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.SUGGEST_CONTACTS, granted)
+        }
+    }
 
     NoxSubScreenScaffold(
         title = "Smart Typing",
-        subtitle = "Suggestions, predictions & dictionary",
+        subtitle = "Suggestions, predictions & word memory",
         headerIcon = Icons.Rounded.AutoAwesome,
         onBack = onBack,
         activeTab = AppScreen.SMART_TYPING,
@@ -120,83 +117,50 @@ fun SmartTypingScreen(
             onCheckedChange = { scope.launch { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.LEARN_USER_WORDS, it) } }
         )
 
-        Spacer(Modifier.height(4.dp))
-        NoxSectionTitle("Personal Dictionary & Shortcuts", Icons.Rounded.Book, Color(0xFF6D28D9))
-
-        NoxPastelCard(gradientColors = NoxPalette.SoftWhite) {
-            OutlinedTextField(
-                value = newWord,
-                onValueChange = { newWord = it },
-                label = { Text("Word or Phrase (e.g. আসসালামু আলাইকুম)") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NoxPalette.AccentPurple,
-                    unfocusedBorderColor = Color(0xFFCBD5E1)
-                )
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = newShortcut,
-                onValueChange = { newShortcut = it },
-                label = { Text("Optional Shortcut (e.g. slm)") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NoxPalette.AccentPurple,
-                    unfocusedBorderColor = Color(0xFFCBD5E1)
-                )
-            )
-            Spacer(Modifier.height(12.dp))
-            NoxGradientPillButton(
-                text = "Save to Personal Dictionary",
-                onClick = {
-                    if (newWord.isNotBlank()) {
-                        userDictStore.saveWord(newWord, newShortcut)
-                        newWord = ""
-                        newShortcut = ""
-                        words = userDictStore.getAllWords()
+        // Gboard-style Contact Name Suggestions with runtime READ_CONTACTS permission
+        NoxPillToggleCard(
+            title = "Suggest Contacts",
+            subtitle = if (settings.suggestContacts && hasContactsPerm) {
+                "Showing local contact names in suggestion bar"
+            } else {
+                "Allow Contacts permission to suggest saved names while typing"
+            },
+            checked = settings.suggestContacts && hasContactsPerm,
+            gradientColors = NoxPalette.Sky,
+            badgeColor = Color(0xFFBAE6FD),
+            iconTint = Color(0xFF0369A1),
+            icon = Icons.Rounded.Contacts,
+            onCheckedChange = { enable ->
+                if (enable) {
+                    if (ContactsSuggestionProvider.hasContactsPermission(context)) {
+                        hasContactsPerm = true
+                        scope.launch {
+                            prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.SUGGEST_CONTACTS, true)
+                        }
+                    } else {
+                        contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        words.forEachIndexed { idx, entry ->
-            val grad = when (idx % 4) {
-                0 -> NoxPalette.Lavender
-                1 -> NoxPalette.Sky
-                2 -> NoxPalette.Mint
-                else -> NoxPalette.Peach
-            }
-            NoxPastelCard(gradientColors = grad) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.word, color = NoxPalette.TextDark, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        val meta = if (entry.shortcut.isNotBlank()) "Shortcut: ${entry.shortcut}" else "Used ${entry.frequency}×"
-                        Text(meta, color = NoxPalette.TextMuted, fontSize = 12.sp)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.7f))
-                            .clickable {
-                                userDictStore.deleteWord(entry.word)
-                                words = userDictStore.getAllWords()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp))
+                } else {
+                    scope.launch {
+                        prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.SUGGEST_CONTACTS, false)
                     }
                 }
             }
-        }
+        )
+
+        Spacer(Modifier.height(4.dp))
+
+        // Separate clickable Word Memory option -> opens dedicated WordMemoryScreen
+        NoxNavPillRow(
+            title = "Word Memory",
+            subtitle = "$savedCount learned words & shortcuts • Tap to manage",
+            gradientColors = NoxPalette.SoftWhite,
+            badgeColor = Color(0xFFE0E7FF),
+            iconTint = Color(0xFF4F46E5),
+            icon = Icons.Rounded.Memory,
+            onClick = { onNavigate(AppScreen.WORD_MEMORY) }
+        )
+
         Spacer(Modifier.height(6.dp))
     }
 }

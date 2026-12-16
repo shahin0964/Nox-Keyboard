@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -164,15 +167,24 @@ fun NoxSubScreenScaffold(
             }
         }
 
-        // Scrollable Body
-        Column(
+        // Scrollable Body (responsive max-width for tablets/landscape + IME-safe padding)
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content
-        )
+                .fillMaxWidth()
+                .imePadding(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 600.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content
+            )
+        }
 
         // Optional shared Bottom Navigation Bar
         if (activeTab != null && onSelectTab != null) {
@@ -249,6 +261,7 @@ fun NoxBottomBar(
                 selected = activeTab == AppScreen.SETTINGS ||
                     activeTab == AppScreen.LANGUAGES ||
                     activeTab == AppScreen.SMART_TYPING ||
+                    activeTab == AppScreen.WORD_MEMORY ||
                     activeTab == AppScreen.CLIPBOARD_SETTINGS ||
                     activeTab == AppScreen.PREFERENCES ||
                     activeTab == AppScreen.PRIVACY ||
@@ -318,9 +331,10 @@ private fun NoxBottomTab(
             Text(
                 text = label,
                 color = tint,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -477,8 +491,10 @@ fun NoxPillChip(
         Text(
             text = label,
             color = if (selected) Color.White else NoxPalette.TextDark,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

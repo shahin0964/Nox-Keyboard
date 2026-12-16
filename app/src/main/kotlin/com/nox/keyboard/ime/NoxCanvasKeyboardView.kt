@@ -44,6 +44,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
 
     interface Listener {
         fun onKeyOutput(text: String)
+        fun onGlideWord(visitedLetters: String)
         fun onAction(action: KeyAction)
         fun onSpaceSwipe(direction: Int) // -1 left, +1 right
         fun onCursorStep(delta: Int)
@@ -71,6 +72,60 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
     private val glossPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val extrudePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val animBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val webPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val spiderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rgbWavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+    private val glideTrailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val glideTrail = mutableListOf<Pair<Float, Float>>()
+
+    private data class LightningBolt(
+        val cx: Float,
+        val cy: Float,
+        val startMs: Long,
+        val seed: Int
+    )
+
+    private val lightningBolts = mutableListOf<LightningBolt>()
+    private val matrixTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+    }
+
+    private data class RgbWave(
+        val cx: Float,
+        val cy: Float,
+        val startMs: Long,
+        val hueSeed: Float
+    )
+
+    private data class HangingSpider(
+        val xFrac: Float,
+        val restLenFrac: Float,
+        val swingPhase: Float,
+        val swingSpeed: Float,
+        var dropStartMs: Long = 0L
+    )
+
+    private val rgbWaves = mutableListOf<RgbWave>()
+    private var nextWaveHue: Float = 0f
+    private val hangingSpiders = listOf(
+        HangingSpider(0.08f, 0.16f, 0.0f, 1.4f),
+        HangingSpider(0.24f, 0.24f, 1.3f, 1.1f),
+        HangingSpider(0.41f, 0.14f, 2.5f, 1.6f),
+        HangingSpider(0.59f, 0.22f, 3.8f, 1.2f),
+        HangingSpider(0.76f, 0.15f, 4.9f, 1.5f),
+        HangingSpider(0.92f, 0.25f, 5.7f, 1.3f)
+    )
+
     private var animPhase: Float = 0f
     private val bgAnimator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
         duration = 6000L
@@ -94,19 +149,24 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
     }
 
-    // Touch state (supports multi-touch rollover)
-    private val activePointers = HashMap<Int, MeasuredKey>()
+    // Per-pointer multi-touch state for ultra-accurate two-thumb typing & Shift+letter chording
+    private data class PointerState(
+        var key: MeasuredKey,
+        val downX: Float,
+        val downY: Float,
+        var lastX: Float,
+        var swiped: Boolean = false,
+        var longPressed: Boolean = false,
+        var isGliding: Boolean = false,
+        val glideLetters: StringBuilder = StringBuilder()
+    )
+
+    private val activePointers = LinkedHashMap<Int, PointerState>()
     private var primaryPointerId: Int = -1
-    private var downX: Float = 0f
-    private var downY: Float = 0f
-    private var lastCursorX: Float = 0f
-    private var spaceSwiped: Boolean = false
     private var spaceSwipeOffsetX: Float = 0f
     private var keyFadeAlpha: Float = 1f
     private var spaceGlideAnimator: ValueAnimator? = null
     private var keyFadeAnimator: ValueAnimator? = null
-    private var backspaceSwiped: Boolean = false
-    private var longPressTriggered: Boolean = false
 
     private val handler = Handler(Looper.getMainLooper())
     private var previewPopup: PopupWindow? = null
@@ -115,7 +175,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
 
     private val backspaceRepeatRunnable = object : Runnable {
         override fun run() {
-            val active = activePointers[primaryPointerId]
+            val active = activePointers[primaryPointerId]?.key
             if (active?.spec?.action == KeyAction.BACKSPACE) {
                 listener?.onAction(KeyAction.BACKSPACE)
                 listener?.onKeyFeedback(true)
@@ -125,10 +185,11 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
     }
 
     private val longPressRunnable = Runnable {
-        val active = activePointers[primaryPointerId] ?: return@Runnable
-        if (spaceSwiped || backspaceSwiped) return@Runnable
+        val state = activePointers[primaryPointerId] ?: return@Runnable
+        if (state.swiped) return@Runnable
+        val active = state.key
         if (active.spec.output == "," && active.spec.hint == "😀") {
-            longPressTriggered = true
+            state.longPressed = true
             dismissPreview()
             listener?.onKeyFeedback(true)
             listener?.onLongPressEmojiKey()
@@ -136,7 +197,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         }
         val subs = active.spec.subKeys
         if (subs.isNotEmpty()) {
-            longPressTriggered = true
+            state.longPressed = true
             dismissPreview()
             showSubKeysPopup(active, subs)
         }
@@ -253,6 +314,15 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         measuredKeys = out
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE && palette.animatedStyle != null) {
+            if (!bgAnimator.isStarted) bgAnimator.start()
+        } else {
+            if (bgAnimator.isRunning) bgAnimator.cancel()
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
@@ -269,7 +339,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             canvas.drawBitmap(bmp, null, dst, alphaPaint)
         }
 
-        val pressedKeys = activePointers.values.toSet()
+        val pressedKeys = activePointers.values.map { it.key }.toSet()
 
         for (mk in measuredKeys) {
             val spec = mk.spec
@@ -358,6 +428,20 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 labelPaint.alpha = 255
             }
         }
+
+        // Foreground 3D interactive overlays + Glide Typing neon trail
+        when (palette.animatedStyle) {
+            "spider" -> {
+                drawSpiderRgbWaves(canvas)
+                drawHangingSpiders(canvas)
+            }
+            "matrix" -> drawSpiderRgbWaves(canvas)
+            "sakura" -> drawSakuraPetals(canvas)
+            "lightning" -> drawLightningBolts(canvas)
+        }
+        if (glideTrail.size >= 2) {
+            drawGlideTrail(canvas)
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -371,14 +455,20 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 val y = event.getY(actionIndex)
                 val hit = findKeyAt(x, y) ?: return true
 
-                // Multi-touch rollover: commit previous finger's character OR space key immediately so fast typing NEVER drops Space!
-                if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && primaryPointerId != -1) {
-                    val prevKey = activePointers.remove(primaryPointerId)
-                    if (prevKey != null && !longPressTriggered) {
-                        when (prevKey.spec.action) {
-                            KeyAction.CHARACTER -> listener?.onKeyOutput(prevKey.spec.output)
-                            KeyAction.SPACE -> if (!spaceSwiped) listener?.onAction(KeyAction.SPACE)
-                            else -> Unit
+                // Ultra-accurate multi-touch rollover:
+                // Commit any earlier non-SHIFT finger's CHARACTER or SPACE key immediately while preserving Shift chording!
+                if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && activePointers.isNotEmpty()) {
+                    val toCommitIds = activePointers.entries
+                        .filter { it.value.key.spec.action == KeyAction.CHARACTER || it.value.key.spec.action == KeyAction.SPACE }
+                        .map { it.key }
+                    for (oldId in toCommitIds) {
+                        val oldState = activePointers.remove(oldId) ?: continue
+                        if (!oldState.longPressed) {
+                            when (oldState.key.spec.action) {
+                                KeyAction.CHARACTER -> listener?.onKeyOutput(oldState.key.spec.output)
+                                KeyAction.SPACE -> if (!oldState.swiped) listener?.onAction(KeyAction.SPACE)
+                                else -> Unit
+                            }
                         }
                     }
                     cancelPendingRunnables()
@@ -386,13 +476,25 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 }
 
                 primaryPointerId = pointerId
-                activePointers[pointerId] = hit
-                downX = x
-                downY = y
-                lastCursorX = x
-                spaceSwiped = false
-                backspaceSwiped = false
-                longPressTriggered = false
+                val pState = PointerState(
+                    key = hit,
+                    downX = x,
+                    downY = y,
+                    lastX = x
+                )
+                if (hit.spec.action == KeyAction.CHARACTER && hit.spec.output.length == 1 && hit.spec.output[0].isLetter()) {
+                    pState.glideLetters.append(hit.spec.output[0])
+                    if (activePointers.isEmpty()) {
+                        glideTrail.clear()
+                        glideTrail.add(x to y)
+                    }
+                }
+                activePointers[pointerId] = pState
+
+                when (palette.animatedStyle) {
+                    "spider", "matrix" -> triggerSpiderTapEffects(hit.rect.centerX(), hit.rect.centerY())
+                    "lightning" -> triggerLightningTap(hit.rect.centerX(), hit.rect.centerY())
+                }
 
                 listener?.onKeyFeedback(hit.spec.isFunctional || hit.spec.isAction)
 
@@ -410,38 +512,38 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (pointerId != primaryPointerId && event.findPointerIndex(primaryPointerId) < 0) return true
-                val idx = event.findPointerIndex(primaryPointerId)
-                if (idx < 0) return true
-                val x = event.getX(idx)
-                val y = event.getY(idx)
-                val current = activePointers[primaryPointerId] ?: return true
+                var needsRedraw = false
+                for (i in 0 until event.pointerCount) {
+                    val pid = event.getPointerId(i)
+                    val state = activePointers[pid] ?: continue
+                    val x = event.getX(i)
+                    val y = event.getY(i)
+                    val current = state.key
 
-                // Spacebar horizontal swipe: live thumb-tracking glide + smooth language switch / cursor step
-                if (current.spec.action == KeyAction.SPACE) {
-                    val dx = x - downX
-                    if (settings.spaceSwipeMode == SpaceSwipeMode.MOVE_CURSOR) {
-                        val slopPx = 22f * density
-                        if (spaceSwiped || abs(dx) >= slopPx) {
-                            val stepPx = 18f * density
-                            val delta = x - lastCursorX
-                            spaceSwipeOffsetX = (dx * 0.35f).coerceIn(-36f * density, 36f * density)
-                            invalidate()
-                            if (abs(delta) >= stepPx) {
-                                spaceSwiped = true
-                                listener?.onCursorStep(if (delta > 0) 1 else -1)
-                                listener?.onKeyFeedback(true)
-                                lastCursorX = x
+                    // Spacebar horizontal swipe: live thumb-tracking glide + smooth language switch / cursor step
+                    if (current.spec.action == KeyAction.SPACE) {
+                        val dx = x - state.downX
+                        if (settings.spaceSwipeMode == SpaceSwipeMode.MOVE_CURSOR) {
+                            val slopPx = 22f * density
+                            if (state.swiped || abs(dx) >= slopPx) {
+                                val stepPx = 18f * density
+                                val delta = x - state.lastX
+                                spaceSwipeOffsetX = (dx * 0.35f).coerceIn(-36f * density, 36f * density)
+                                needsRedraw = true
+                                if (abs(delta) >= stepPx) {
+                                    state.swiped = true
+                                    listener?.onCursorStep(if (delta > 0) 1 else -1)
+                                    listener?.onKeyFeedback(true)
+                                    state.lastX = x
+                                }
                             }
-                        }
-                    } else {
-                        if (!spaceSwiped) {
+                        } else if (!state.swiped) {
                             if (abs(dx) >= 14f * density) {
                                 spaceSwipeOffsetX = dx.coerceIn(-62f * density, 62f * density)
-                                invalidate()
+                                needsRedraw = true
                             }
                             if (abs(dx) >= 48f * density) {
-                                spaceSwiped = true
+                                state.swiped = true
                                 val dir = if (dx > 0) 1 else -1
                                 listener?.onKeyFeedback(true)
                                 listener?.onSpaceSwipe(dir)
@@ -449,68 +551,96 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                                 animateKeyCrossFade()
                             }
                         }
+                        continue
                     }
-                    return true
-                }
 
-                // Backspace swipe left to delete whole word
-                if (current.spec.action == KeyAction.BACKSPACE) {
-                    if (!backspaceSwiped && (downX - x) >= 46f * density) {
-                        backspaceSwiped = true
-                        handler.removeCallbacks(backspaceRepeatRunnable)
-                        listener?.onBackspaceSwipeWord()
-                    }
-                    return true
-                }
-
-                // Only switch hovered key if finger clearly enters inner core of a different key (prevents typing mismatch!)
-                if (!longPressTriggered) {
-                    val hovered = findKeyInCoreAt(x, y)
-                    if (hovered != null && hovered != current && hovered.spec.action == KeyAction.CHARACTER) {
-                        cancelPendingRunnables()
-                        activePointers[primaryPointerId] = hovered
-                        if (settings.keyPopup) showPreview(hovered)
-                        if (hovered.spec.subKeys.isNotEmpty()) {
-                            handler.postDelayed(longPressRunnable, settings.longPressDelayMs.toLong())
+                    // Backspace swipe left to delete whole word
+                    if (current.spec.action == KeyAction.BACKSPACE) {
+                        if (!state.swiped && (state.downX - x) >= 46f * density) {
+                            state.swiped = true
+                            handler.removeCallbacks(backspaceRepeatRunnable)
+                            listener?.onBackspaceSwipeWord()
                         }
-                        invalidate()
+                        continue
+                    }
+
+                    // Glide / Swipe typing (English letters) or core-only key hover
+                    if (!state.longPressed && pid == primaryPointerId) {
+                        val dragDist = kotlin.math.hypot((x - state.downX).toDouble(), (y - state.downY).toDouble()).toFloat()
+                        val hovered = findKeyInCoreAt(x, y)
+                        if (hovered != null && hovered != current && hovered.spec.action == KeyAction.CHARACTER) {
+                            cancelPendingRunnables()
+                            state.key = hovered
+                            val ch = hovered.spec.output.firstOrNull()
+                            if (settings.glideTyping && activePointers.size == 1 &&
+                                ch != null && ch in 'a'..'z' || (ch != null && ch in 'A'..'Z')
+                            ) {
+                                if (state.glideLetters.isEmpty() || state.glideLetters.last().lowercaseChar() != ch.lowercaseChar()) {
+                                    state.glideLetters.append(ch)
+                                }
+                                if (state.glideLetters.length >= 2 && dragDist >= 40f * density) {
+                                    state.isGliding = true
+                                    dismissPreview()
+                                }
+                            }
+                            if (!state.isGliding) {
+                                if (settings.keyPopup) showPreview(hovered)
+                                if (hovered.spec.subKeys.isNotEmpty()) {
+                                    handler.postDelayed(longPressRunnable, settings.longPressDelayMs.toLong())
+                                }
+                            }
+                            needsRedraw = true
+                        }
+                        if (state.isGliding) {
+                            glideTrail.add(x to y)
+                            if (glideTrail.size > 44) glideTrail.removeAt(0)
+                            needsRedraw = true
+                        }
                     }
                 }
+                if (needsRedraw) invalidate()
                 return true
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                cancelPendingRunnables()
-                dismissPreview()
-                val released = activePointers.remove(pointerId)
+                val releasedState = activePointers.remove(pointerId)
                 if (pointerId == primaryPointerId) {
-                    primaryPointerId = -1
+                    cancelPendingRunnables()
+                    dismissPreview()
+                    primaryPointerId = activePointers.keys.lastOrNull() ?: -1
                 }
-                if (released != null && !longPressTriggered) {
-                    when (released.spec.action) {
-                        KeyAction.CHARACTER -> listener?.onKeyOutput(released.spec.output)
-                        KeyAction.BACKSPACE -> Unit // already fired on down/repeat
-                        KeyAction.SPACE -> {
-                            if (!spaceSwiped) {
-                                listener?.onAction(KeyAction.SPACE)
+                if (releasedState != null && !releasedState.longPressed) {
+                    if (releasedState.isGliding && releasedState.glideLetters.length >= 2) {
+                        listener?.onGlideWord(releasedState.glideLetters.toString())
+                    } else {
+                        when (releasedState.key.spec.action) {
+                            KeyAction.CHARACTER -> listener?.onKeyOutput(releasedState.key.spec.output)
+                            KeyAction.BACKSPACE -> Unit // already fired on down/repeat
+                            KeyAction.SPACE -> {
+                                if (!releasedState.swiped) {
+                                    listener?.onAction(KeyAction.SPACE)
+                                }
+                                if (spaceSwipeOffsetX != 0f) {
+                                    animateSpaceLabelGlide(fromOffset = spaceSwipeOffsetX)
+                                }
                             }
-                            if (spaceSwipeOffsetX != 0f) {
-                                animateSpaceLabelGlide(fromOffset = spaceSwipeOffsetX)
-                            }
+                            else -> listener?.onAction(releasedState.key.spec.action)
                         }
-                        else -> listener?.onAction(released.spec.action)
                     }
                 }
+                if (activePointers.isEmpty()) glideTrail.clear()
                 invalidate()
                 return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                glideTrail.clear()
                 cancelPendingRunnables()
                 dismissPreview()
                 dismissSubKeys()
                 activePointers.clear()
                 primaryPointerId = -1
+                if (spaceSwipeOffsetX != 0f) animateSpaceLabelGlide(spaceSwipeOffsetX)
                 invalidate()
                 return true
             }
@@ -668,6 +798,25 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         val c2X = w * (0.75f + 0.22f * sin(animPhase * 1.2f))
         val c2Y = h * (0.65f + 0.22f * cos(animPhase * 1.2f))
 
+        when (style) {
+            "spider" -> {
+                drawSpiderWebBackground(canvas, w, h)
+                return
+            }
+            "matrix" -> {
+                drawMatrixBackground(canvas, w, h)
+                return
+            }
+            "sakura" -> {
+                drawSakuraBackground(canvas, w, h)
+                return
+            }
+            "lightning" -> {
+                drawLightningBackground(canvas, w, h)
+                return
+            }
+        }
+
         val (orb1, orb2) = when (style) {
             "crystal" -> 0x6606B6D4 to 0x663B82F6
             "gold" -> 0x66F59E0B to 0x55D97706
@@ -685,6 +834,341 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         animBgPaint.shader = RadialGradient(c2X, c2Y, w * 0.52f, intArrayOf(orb2, 0x00000000), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, animBgPaint)
         animBgPaint.shader = null
+    }
+
+    private fun triggerSpiderTapEffects(cx: Float, cy: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        nextWaveHue = (nextWaveHue + 52f) % 360f
+        rgbWaves.add(RgbWave(cx, cy, now, nextWaveHue))
+        if (rgbWaves.size > 6) rgbWaves.removeAt(0)
+
+        // Startle the nearest 1-2 spiders so they drop down on their silk thread and climb back up!
+        val w = width.toFloat().coerceAtLeast(1f)
+        val sorted = hangingSpiders.sortedBy { abs(it.xFrac * w - cx) }
+        sorted.take(2).forEachIndexed { idx, sp ->
+            val dist = abs(sp.xFrac * w - cx)
+            if (idx == 0 || dist < w * 0.24f) {
+                if (now - sp.dropStartMs > 650L) {
+                    sp.dropStartMs = now
+                }
+            }
+        }
+    }
+
+    private fun drawSpiderWebBackground(canvas: Canvas, w: Float, h: Float) {
+        // 1. Spider-Verse midnight crimson & electric cyan glowing aura
+        val r1X = w * (0.28f + 0.18f * cos(animPhase))
+        val r1Y = h * (0.25f + 0.14f * sin(animPhase * 1.1f))
+        animBgPaint.shader = RadialGradient(
+            r1X, r1Y, w * 0.62f,
+            intArrayOf(0x66E11D48, 0x220EA5E9, 0x00000000),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, animBgPaint)
+
+        val r2X = w * (0.74f + 0.16f * sin(animPhase * 0.9f))
+        val r2Y = h * (0.72f + 0.14f * cos(animPhase * 1.2f))
+        animBgPaint.shader = RadialGradient(
+            r2X, r2Y, w * 0.56f,
+            intArrayOf(0x552563EB, 0x229333EA, 0x00000000),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, animBgPaint)
+        animBgPaint.shader = null
+
+        // 2. Full-keyboard 3D glowing Spider Web (radial spokes + concentric silk rings)
+        val webCx = w * 0.5f + sin(animPhase * 0.5f) * 6f * density
+        val webCy = h * 0.38f
+        val maxR = kotlin.math.hypot(w.toDouble(), h.toDouble()).toFloat() * 0.65f
+        val spokes = 14
+
+        // Spokes
+        webPaint.strokeWidth = 1.1f * density
+        webPaint.color = 0x55F43F5E
+        for (i in 0 until spokes) {
+            val angle = (i * (2.0 * Math.PI / spokes)).toFloat()
+            val ex = webCx + cos(angle) * maxR
+            val ey = webCy + sin(angle) * maxR
+            canvas.drawLine(webCx, webCy, ex, ey, webPaint)
+        }
+
+        // Concentric silk rings with subtle RGB/crimson-cyan shimmer
+        val rings = 6
+        for (ring in 1..rings) {
+            val rad = maxR * (ring.toFloat() / rings)
+            val shimmer = (0.5f + 0.5f * sin(animPhase * 2f - ring * 0.7f))
+            webPaint.strokeWidth = (0.9f + shimmer * 0.5f) * density
+            webPaint.color = if (ring % 2 == 0) {
+                Color.argb((70 + (shimmer * 45).toInt()), 56, 189, 248) // Electric Cyan
+            } else {
+                Color.argb((75 + (shimmer * 50).toInt()), 251, 113, 133) // Neon Crimson
+            }
+            for (i in 0 until spokes) {
+                val a1 = (i * (2.0 * Math.PI / spokes)).toFloat()
+                val a2 = (((i + 1) % spokes) * (2.0 * Math.PI / spokes)).toFloat()
+                val x1 = webCx + cos(a1) * rad
+                val y1 = webCy + sin(a1) * rad
+                val x2 = webCx + cos(a2) * rad
+                val y2 = webCy + sin(a2) * rad
+                canvas.drawLine(x1, y1, x2, y2, webPaint)
+            }
+        }
+    }
+
+    private fun drawSpiderRgbWaves(canvas: Canvas) {
+        if (rgbWaves.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val maxRadius = width.toFloat() * 0.68f
+        val iter = rgbWaves.iterator()
+        while (iter.hasNext()) {
+            val wave = iter.next()
+            val elapsed = now - wave.startMs
+            if (elapsed > 780L) {
+                iter.remove()
+                continue
+            }
+            val t = (elapsed / 780f).coerceIn(0f, 1f)
+            val eased = 1f - (1f - t) * (1f - t)
+            val radius = (18f * density) + eased * maxRadius
+            val alpha = ((1f - t) * 210).toInt().coerceIn(0, 210)
+            val hue = (wave.hueSeed + t * 240f) % 360f
+            val rgbColor = Color.HSVToColor(alpha, floatArrayOf(hue, 0.95f, 1f))
+            val innerHue = (hue + 90f) % 360f
+            val innerColor = Color.HSVToColor((alpha * 0.65f).toInt(), floatArrayOf(innerHue, 0.95f, 1f))
+
+            rgbWavePaint.strokeWidth = (4.5f * (1f - t * 0.5f)) * density
+            rgbWavePaint.color = rgbColor
+            canvas.drawCircle(wave.cx, wave.cy, radius, rgbWavePaint)
+
+            rgbWavePaint.strokeWidth = (2.2f * (1f - t * 0.4f)) * density
+            rgbWavePaint.color = innerColor
+            canvas.drawCircle(wave.cx, wave.cy, (radius * 0.72f).coerceAtLeast(8f * density), rgbWavePaint)
+        }
+    }
+
+    private fun drawHangingSpiders(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val now = android.os.SystemClock.uptimeMillis()
+
+        for (sp in hangingSpiders) {
+            val anchorX = w * sp.xFrac
+            val restY = h * sp.restLenFrac
+
+            // Compute drop & climb-back-up animation (total 1350ms)
+            val dropExtraY = if (sp.dropStartMs > 0L) {
+                val dt = now - sp.dropStartMs
+                val maxDrop = (h * 0.62f).coerceAtMost(h - restY - 18f * density)
+                when {
+                    dt < 0L || dt > 1350L -> 0f
+                    dt <= 320L -> {
+                        // Fast gravity drop with slight bounce
+                        val p = dt / 320f
+                        val bounce = p * p
+                        maxDrop * bounce
+                    }
+                    dt <= 520L -> {
+                        // Brief hang & recoil bounce at bottom
+                        val p = (dt - 320f) / 200f
+                        maxDrop * (1f - 0.08f * sin(p * Math.PI.toFloat()))
+                    }
+                    else -> {
+                        // Smooth climb back up the silk thread
+                        val p = (dt - 520f) / 830f
+                        val smooth = 1f - (p * p * (3f - 2f * p))
+                        maxDrop * smooth
+                    }
+                }
+            } else {
+                0f
+            }
+
+            val swingPx = sin(animPhase * sp.swingSpeed + sp.swingPhase) * (8f * density + dropExtraY * 0.08f)
+            val sx = anchorX + swingPx
+            val sy = (restY + dropExtraY).coerceIn(10f * density, h - 12f * density)
+
+            // Silk thread from top edge to spider
+            webPaint.strokeWidth = 1.1f * density
+            webPaint.color = 0xAAFFFFFF.toInt()
+            canvas.drawLine(anchorX, 0f, sx, sy, webPaint)
+
+            // Cute stylized 3D Spider (8 legs + abdomen + head + glowing eyes)
+            val bodyR = 4.6f * density
+            val headR = 2.8f * density
+
+            // 8 spider legs
+            webPaint.strokeWidth = 1.15f * density
+            webPaint.color = 0xDDF43F5E.toInt()
+            val legWiggle = sin(animPhase * 4f + sp.swingPhase) * 1.4f * density
+            for (side in listOf(-1f, 1f)) {
+                for (legIdx in 0..3) {
+                    val ly = sy - 3f * density + legIdx * 2.4f * density
+                    val midX = sx + side * (bodyR + 3.2f * density)
+                    val midY = ly - (1.8f * density) + if (legIdx % 2 == 0) legWiggle else -legWiggle
+                    val tipX = sx + side * (bodyR + 5.8f * density)
+                    val tipY = ly + (2.0f * density) + if (legIdx % 2 == 0) -legWiggle else legWiggle
+                    canvas.drawLine(sx, ly, midX, midY, webPaint)
+                    canvas.drawLine(midX, midY, tipX, tipY, webPaint)
+                }
+            }
+
+            // Soft neon red aura behind spider
+            spiderPaint.color = 0x55EF4444
+            canvas.drawCircle(sx, sy, bodyR * 1.65f, spiderPaint)
+
+            // Abdomen (glossy dark crimson)
+            spiderPaint.color = 0xEE1E1B4B.toInt()
+            canvas.drawCircle(sx, sy - 1.2f * density, bodyR, spiderPaint)
+            spiderPaint.color = 0xEEEF4444.toInt()
+            canvas.drawCircle(sx, sy - 1.4f * density, bodyR * 0.52f, spiderPaint)
+
+            // Head
+            spiderPaint.color = 0xFF0F172A.toInt()
+            canvas.drawCircle(sx, sy + bodyR * 0.85f, headR, spiderPaint)
+
+            // Glowing white-cyan Spider-Man eyes
+            spiderPaint.color = 0xFF38BDF8.toInt()
+            canvas.drawCircle(sx - 1.1f * density, sy + bodyR * 0.95f, 0.9f * density, spiderPaint)
+            canvas.drawCircle(sx + 1.1f * density, sy + bodyR * 0.95f, 0.9f * density, spiderPaint)
+        }
+    }
+
+    private fun drawGlideTrail(canvas: Canvas) {
+        val count = glideTrail.size
+        if (count < 2) return
+        val accent = palette.actionKeyBg
+        for (i in 1 until count) {
+            val frac = i.toFloat() / count
+            val (x1, y1) = glideTrail[i - 1]
+            val (x2, y2) = glideTrail[i]
+            // Outer neon glow
+            glideTrailPaint.strokeWidth = (10f * frac + 2f) * density
+            glideTrailPaint.color = (accent and 0x00FFFFFF) or ((frac * 95).toInt() shl 24)
+            canvas.drawLine(x1, y1, x2, y2, glideTrailPaint)
+            // Crisp bright core
+            glideTrailPaint.strokeWidth = (3.8f * frac + 1f) * density
+            glideTrailPaint.color = Color.argb((frac * 235).toInt(), 255, 255, 255)
+            canvas.drawLine(x1, y1, x2, y2, glideTrailPaint)
+        }
+    }
+
+    private fun triggerLightningTap(cx: Float, cy: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        lightningBolts.add(LightningBolt(cx, cy, now, (cx.toInt() * 31 + cy.toInt())))
+        if (lightningBolts.size > 4) lightningBolts.removeAt(0)
+    }
+
+    private fun drawMatrixBackground(canvas: Canvas, w: Float, h: Float) {
+        animBgPaint.shader = RadialGradient(
+            w * 0.5f, h * 0.4f, w * 0.7f,
+            intArrayOf(0x4410B981, 0x2206B6D4, 0x00000000),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, animBgPaint)
+        animBgPaint.shader = null
+
+        val cols = 16
+        val colW = w / cols
+        val chars = "01NOX∆Ωλ∑"
+        matrixTextPaint.textSize = 11f * density
+        val progress = animPhase / (2f * Math.PI.toFloat())
+        for (c in 0 until cols) {
+            val cx = colW * (c + 0.5f)
+            val speed = 1f + (c % 4) * 0.35f
+            val headY = ((progress * speed + c * 0.19f) % 1.35f) * h
+            for (k in 0 until 6) {
+                val y = headY - k * 16f * density
+                if (y < -12f || y > h + 12f) continue
+                val alpha = (180 - k * 28).coerceIn(25, 190)
+                matrixTextPaint.color = if (k == 0) {
+                    Color.argb(alpha, 167, 243, 208)
+                } else {
+                    Color.argb(alpha, 16, 185, 129)
+                }
+                val ch = chars[(c * 7 + k + (animPhase * 2f).toInt()) % chars.length]
+                canvas.drawText(ch.toString(), cx, y, matrixTextPaint)
+            }
+        }
+    }
+
+    private fun drawSakuraBackground(canvas: Canvas, w: Float, h: Float) {
+        val r1X = w * (0.3f + 0.2f * cos(animPhase))
+        val r1Y = h * (0.3f + 0.15f * sin(animPhase))
+        animBgPaint.shader = RadialGradient(
+            r1X, r1Y, w * 0.65f,
+            intArrayOf(0x55EC4899, 0x22F472B6, 0x00000000),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, animBgPaint)
+        animBgPaint.shader = null
+    }
+
+    private fun drawSakuraPetals(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val progress = animPhase / (2f * Math.PI.toFloat())
+        for (i in 0 until 12) {
+            val speed = 0.65f + (i % 3) * 0.25f
+            val px = ((i * 0.09f + progress * speed * 0.7f) % 1.1f) * w
+            val py = ((i * 0.17f + progress * speed) % 1.15f) * h
+            val r = (3.4f + (i % 3) * 1.1f) * density
+            canvas.save()
+            canvas.translate(px, py)
+            canvas.rotate((animPhase * 55f + i * 33f) % 360f)
+            spiderPaint.color = if (i % 2 == 0) 0xBBF9A8D4.toInt() else 0xCCF472B6.toInt()
+            canvas.drawOval(-r, -r * 0.55f, r, r * 0.55f, spiderPaint)
+            canvas.restore()
+        }
+    }
+
+    private fun drawLightningBackground(canvas: Canvas, w: Float, h: Float) {
+        val pulse = 0.5f + 0.5f * sin(animPhase * 2f)
+        animBgPaint.shader = RadialGradient(
+            w * 0.5f, h * 0.2f, w * 0.72f,
+            intArrayOf(Color.argb((60 + (pulse * 45).toInt()), 56, 189, 248), 0x226366F1, 0x00000000),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, animBgPaint)
+        animBgPaint.shader = null
+    }
+
+    private fun drawLightningBolts(canvas: Canvas) {
+        if (lightningBolts.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val iter = lightningBolts.iterator()
+        while (iter.hasNext()) {
+            val bolt = iter.next()
+            val dt = now - bolt.startMs
+            if (dt > 420L) {
+                iter.remove()
+                continue
+            }
+            val alpha = ((1f - dt / 420f) * 240).toInt().coerceIn(0, 240)
+            // Draw 3 jagged electric branches radiating from tap point
+            for (b in 0 until 3) {
+                val baseAngle = ((bolt.seed + b * 120) % 360) * (Math.PI / 180.0)
+                var curX = bolt.cx
+                var curY = bolt.cy
+                for (seg in 1..4) {
+                    val step = (20f + seg * 8f) * density
+                    val jitter = sin((bolt.seed + seg * 17 + b * 29).toDouble()) * 0.55
+                    val nx = curX + (cos(baseAngle + jitter) * step).toFloat()
+                    val ny = curY + (sin(baseAngle + jitter) * step).toFloat()
+                    // Electric cyan outer glow
+                    rgbWavePaint.strokeWidth = 4.2f * density
+                    rgbWavePaint.color = Color.argb((alpha * 0.5f).toInt(), 56, 189, 248)
+                    canvas.drawLine(curX, curY, nx, ny, rgbWavePaint)
+                    // Bright white-blue core
+                    rgbWavePaint.strokeWidth = 1.6f * density
+                    rgbWavePaint.color = Color.argb(alpha, 240, 249, 255)
+                    canvas.drawLine(curX, curY, nx, ny, rgbWavePaint)
+                    curX = nx
+                    curY = ny
+                }
+            }
+        }
     }
 
     private fun findKeyAt(x: Float, y: Float): MeasuredKey? {

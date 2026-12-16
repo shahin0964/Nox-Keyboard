@@ -84,6 +84,8 @@ object OfflineDictionary {
         cur.weight = maxOf(cur.weight, weight)
     }
 
+    fun allEnglishWords(): List<String> = englishWords
+
     fun searchEnglish(prefix: String, limit: Int = 4): List<String> {
         val clean = prefix.trim().lowercase()
         if (clean.isEmpty()) return emptyList()

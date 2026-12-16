@@ -52,6 +52,8 @@ data class NoxSettings(
     val keyPopup: Boolean = true,
     val soundEnabled: Boolean = false,
     val soundVolumePercent: Int = 50,
+    val soundPack: String = "system",
+    val glideTyping: Boolean = true,
     val vibrationEnabled: Boolean = true,
     val vibrationMs: Int = 16,
     val longPressDelayMs: Int = 300,
@@ -61,9 +63,11 @@ data class NoxSettings(
     val doubleSpacePeriod: Boolean = true,
     val nextWordPrediction: Boolean = true,
     val learnUserWords: Boolean = true,
+    val suggestContacts: Boolean = false,
     val clipboardEnabled: Boolean = true,
     val clipboardRetentionHours: Int = 24,
-    val fontStyle: String = "default"
+    val fontStyle: String = "default",
+    val typingFontId: String = "normal"
 ) {
     fun enabledLayouts(): List<KeyboardLayoutId> {
         val list = mutableListOf<KeyboardLayoutId>()
@@ -96,6 +100,8 @@ class NoxPreferencesRepository(private val context: Context) {
         val KEY_POPUP = booleanPreferencesKey("key_popup")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val SOUND_VOLUME = intPreferencesKey("sound_volume")
+        val SOUND_PACK = stringPreferencesKey("sound_pack")
+        val GLIDE_TYPING = booleanPreferencesKey("glide_typing")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
         val VIBRATION_MS = intPreferencesKey("vibration_ms")
         val LONG_PRESS_DELAY = intPreferencesKey("long_press_delay")
@@ -105,9 +111,11 @@ class NoxPreferencesRepository(private val context: Context) {
         val DOUBLE_SPACE_PERIOD = booleanPreferencesKey("double_space_period")
         val NEXT_WORD_PREDICTION = booleanPreferencesKey("next_word_prediction")
         val LEARN_USER_WORDS = booleanPreferencesKey("learn_user_words")
+        val SUGGEST_CONTACTS = booleanPreferencesKey("suggest_contacts")
         val CLIPBOARD_ENABLED = booleanPreferencesKey("clipboard_enabled")
         val CLIPBOARD_RETENTION_HOURS = intPreferencesKey("clipboard_retention_hours")
         val FONT_STYLE = stringPreferencesKey("font_style")
+        val TYPING_FONT_ID = stringPreferencesKey("typing_font_id")
     }
 
     val settingsFlow: Flow<NoxSettings> = context.noxDataStore.data.map { p ->
@@ -130,6 +138,8 @@ class NoxPreferencesRepository(private val context: Context) {
             keyPopup = p[Keys.KEY_POPUP] ?: true,
             soundEnabled = p[Keys.SOUND_ENABLED] ?: false,
             soundVolumePercent = p[Keys.SOUND_VOLUME] ?: 50,
+            soundPack = p[Keys.SOUND_PACK] ?: "system",
+            glideTyping = p[Keys.GLIDE_TYPING] ?: true,
             vibrationEnabled = p[Keys.VIBRATION_ENABLED] ?: true,
             vibrationMs = p[Keys.VIBRATION_MS] ?: 16,
             longPressDelayMs = p[Keys.LONG_PRESS_DELAY] ?: 300,
@@ -139,9 +149,11 @@ class NoxPreferencesRepository(private val context: Context) {
             doubleSpacePeriod = p[Keys.DOUBLE_SPACE_PERIOD] ?: true,
             nextWordPrediction = p[Keys.NEXT_WORD_PREDICTION] ?: true,
             learnUserWords = p[Keys.LEARN_USER_WORDS] ?: true,
+            suggestContacts = p[Keys.SUGGEST_CONTACTS] ?: false,
             clipboardEnabled = p[Keys.CLIPBOARD_ENABLED] ?: true,
             clipboardRetentionHours = p[Keys.CLIPBOARD_RETENTION_HOURS] ?: 24,
-            fontStyle = p[Keys.FONT_STYLE] ?: "default"
+            fontStyle = p[Keys.FONT_STYLE] ?: "default",
+            typingFontId = p[Keys.TYPING_FONT_ID] ?: "normal"
         )
     }
 

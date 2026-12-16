@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nox.keyboard.data.NoxPreferencesRepository
 import com.nox.keyboard.data.NoxSettings
+import com.nox.keyboard.engine.StylishFontEngine
 import kotlinx.coroutines.launch
 
 @Composable
@@ -40,7 +43,7 @@ fun FontsScreen(
 ) {
     val scope = rememberCoroutineScope()
 
-    data class FontOption(
+    data class KeycapFontOption(
         val id: String,
         val title: String,
         val sample: String,
@@ -52,23 +55,81 @@ fun FontsScreen(
         val style: FontStyle = FontStyle.Normal
     )
 
-    val options = listOf(
-        FontOption("default", "Classic Sans", "Aa Bb Cc • ক খ গ ঘ ঙ", FontFamily.SansSerif, NoxPalette.Mint, Color(0xFFA7ECCB), Color(0xFF15803D)),
-        FontOption("bold", "Bold Clean", "Aa Bb Cc • ক খ গ ঘ ঙ", FontFamily.SansSerif, NoxPalette.Lavender, Color(0xFFDAB6FC), Color(0xFF7E22CE), FontWeight.Bold),
-        FontOption("serif", "Elegant Serif", "Aa Bb Cc • ক খ গ ঘ ঙ", FontFamily.Serif, NoxPalette.Sky, Color(0xFFB3DBFF), Color(0xFF1D4ED8)),
-        FontOption("monospace", "Tech Mono", "Aa Bb Cc • ক খ গ ঘ ঙ", FontFamily.Monospace, NoxPalette.Peach, Color(0xFFFFD0B0), Color(0xFFEA580C)),
-        FontOption("italic", "Stylish Italic", "Aa Bb Cc • ক খ গ ঘ ঙ", FontFamily.Serif, NoxPalette.Rose, Color(0xFFF9A8D4), Color(0xFFBE185D), FontWeight.Normal, FontStyle.Italic)
+    val keycapOptions = listOf(
+        KeycapFontOption("default", "Classic Sans", "Aa Bb Cc • ক খ গ ঘ ঙ", FontFamily.SansSerif, NoxPalette.Mint, Color(0xFFA7ECCB), Color(0xFF15803D)),
+        KeycapFontOption("bold", "Bold Clean", "Aa Bb Cc • ক খ গ ঘ ঙ", FontFamily.SansSerif, NoxPalette.Lavender, Color(0xFFDAB6FC), Color(0xFF7E22CE), FontWeight.Bold),
+        KeycapFontOption("serif", "Elegant Serif", "Aa Bb Cc • ক খ গ ঘ ঙ", FontFamily.Serif, NoxPalette.Sky, Color(0xFFB3DBFF), Color(0xFF1D4ED8)),
+        KeycapFontOption("monospace", "Tech Mono", "Aa Bb Cc • ক খ গ ঘ ঙ", FontFamily.Monospace, NoxPalette.Peach, Color(0xFFFFD0B0), Color(0xFFEA580C)),
+        KeycapFontOption("italic", "Stylish Italic", "Aa Bb Cc • ক খ গ ঘ ঙ", FontFamily.Serif, NoxPalette.Rose, Color(0xFFF9A8D4), Color(0xFFBE185D), FontWeight.Normal, FontStyle.Italic)
+    )
+
+    val pastelCycle = listOf(
+        Triple(NoxPalette.Lavender, Color(0xFFDAB6FC), Color(0xFF7E22CE)),
+        Triple(NoxPalette.Sky, Color(0xFFB3DBFF), Color(0xFF1D4ED8)),
+        Triple(NoxPalette.Mint, Color(0xFFA7ECCB), Color(0xFF15803D)),
+        Triple(NoxPalette.Peach, Color(0xFFFFD0B0), Color(0xFFEA580C)),
+        Triple(NoxPalette.Rose, Color(0xFFF9A8D4), Color(0xFFBE185D))
     )
 
     NoxSubScreenScaffold(
-        title = "Keyboard Fonts",
-        subtitle = "Choose stylish fonts for your keys",
+        title = "Stylish Fonts",
+        subtitle = "17 Unicode fonts + keycap styles (synced with ⊞ menu)",
         headerIcon = Icons.Rounded.FontDownload,
         onBack = onBack,
         activeTab = AppScreen.FONTS,
         onSelectTab = onNavigate
     ) {
-        options.forEach { opt ->
+        NoxSectionTitle("Stylish Typing Fonts (Works in All Apps)", Icons.Rounded.AutoAwesome, Color(0xFF6D28D9))
+
+        StylishFontEngine.fonts.forEachIndexed { idx, fontSpec ->
+            val selected = settings.typingFontId == fontSpec.id
+            val (grad, badgeBg, badgeTint) = pastelCycle[idx % pastelCycle.size]
+            NoxPastelCard(
+                gradientColors = grad,
+                selected = selected,
+                onClick = {
+                    scope.launch { prefsRepo.updateString(NoxPreferencesRepository.Keys.TYPING_FONT_ID, fontSpec.id) }
+                }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(badgeBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = StylishFontEngine.transform("Aa", fontSpec.id),
+                            color = badgeTint,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(fontSpec.name, color = NoxPalette.TextDark, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                        Text(fontSpec.preview, color = NoxPalette.TextMuted, fontSize = 14.sp)
+                    }
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = NoxPalette.AccentPurple,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        NoxSectionTitle("Keyboard Keycap Font", Icons.Rounded.Keyboard, Color(0xFF1D4ED8))
+
+        keycapOptions.forEach { opt ->
             val selected = settings.fontStyle == opt.id
             NoxPastelCard(
                 gradientColors = opt.gradient,
@@ -83,7 +144,7 @@ fun FontsScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(42.dp)
                             .clip(CircleShape)
                             .background(opt.badgeColor),
                         contentAlignment = Alignment.Center
@@ -91,7 +152,7 @@ fun FontsScreen(
                         Text(
                             text = "Aa",
                             color = opt.badgeTint,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontFamily = opt.family,
                             fontWeight = FontWeight.Bold,
                             fontStyle = opt.style
@@ -99,11 +160,11 @@ fun FontsScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(opt.title, color = NoxPalette.TextDark, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                        Text(opt.title, color = NoxPalette.TextDark, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Text(
                             text = opt.sample,
                             color = NoxPalette.TextMuted,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             fontFamily = opt.family,
                             fontWeight = opt.weight,
                             fontStyle = opt.style
@@ -114,7 +175,7 @@ fun FontsScreen(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
                             tint = NoxPalette.AccentPurple,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }

@@ -45,6 +45,7 @@ enum class AppScreen {
     SETTINGS,
     LANGUAGES,
     SMART_TYPING,
+    WORD_MEMORY,
     CLIPBOARD_SETTINGS,
     PREFERENCES,
     PRIVACY,
@@ -184,7 +185,11 @@ private fun NoxCompanionRoot(
     )
 
     BackHandler(enabled = currentScreen != AppScreen.HOME && currentScreen != AppScreen.ONBOARDING) {
-        currentScreen = if (currentScreen in settingsSubScreens) AppScreen.SETTINGS else AppScreen.HOME
+        currentScreen = when {
+            currentScreen == AppScreen.WORD_MEMORY -> AppScreen.SMART_TYPING
+            currentScreen in settingsSubScreens -> AppScreen.SETTINGS
+            else -> AppScreen.HOME
+        }
     }
 
     when (currentScreen) {
@@ -247,6 +252,12 @@ private fun NoxCompanionRoot(
             onNavigate = { currentScreen = it }
         )
 
+        AppScreen.WORD_MEMORY -> WordMemoryScreen(
+            userDictStore = userDictStore,
+            onBack = { currentScreen = AppScreen.SMART_TYPING },
+            onNavigate = { currentScreen = it }
+        )
+
         AppScreen.CLIPBOARD_SETTINGS -> ClipboardSettingsScreen(
             settings = settings,
             prefsRepo = prefsRepo,
@@ -263,6 +274,7 @@ private fun NoxCompanionRoot(
         )
 
         AppScreen.PRIVACY -> PrivacyScreen(
+            settings = settings,
             clipboardStore = clipboardStore,
             userDictStore = userDictStore,
             onBack = { currentScreen = AppScreen.SETTINGS },

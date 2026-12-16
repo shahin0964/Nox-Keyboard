@@ -1,5 +1,7 @@
 package com.nox.keyboard.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,11 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nox.keyboard.BuildConfig
 import com.nox.keyboard.data.ClipboardStore
+import com.nox.keyboard.data.NoxBackupManager
 import com.nox.keyboard.data.NoxPreferencesRepository
 import com.nox.keyboard.data.NoxSettings
 import com.nox.keyboard.data.UserDictionaryStore
@@ -201,12 +205,36 @@ fun ClipboardSettingsScreen(
 
 @Composable
 fun PrivacyScreen(
+    settings: NoxSettings,
     clipboardStore: ClipboardStore,
     userDictStore: UserDictionaryStore,
     onBack: () -> Unit,
     onNavigate: (AppScreen) -> Unit
 ) {
+    val context = LocalContext.current
     var statusBanner by remember { mutableStateOf("") }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            NoxBackupManager.exportToUri(context, uri, userDictStore, clipboardStore, settings)
+                .onSuccess { count -> statusBanner = "Backup exported ($count items saved locally)." }
+                .onFailure { statusBanner = "Backup export failed." }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            NoxBackupManager.importFromUri(context, uri, userDictStore, clipboardStore)
+                .onSuccess { summary ->
+                    statusBanner = "Restored ${summary.wordsRestored} words & ${summary.clipsRestored} pinned clips."
+                }
+                .onFailure { statusBanner = "Could not restore backup file." }
+        }
+    }
 
     NoxSubScreenScaffold(
         title = "Privacy & Security",
@@ -227,10 +255,10 @@ fun PrivacyScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Privacy Guarantee", color = Color(0xFF67E8F9), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                 listOf(
-                    "100% offline typing engine — internet used ONLY when you tap Translate",
+                    "100% offline typing engine — internet used ONLY for Translate & GIFs",
                     "Zero keystroke logging, zero ad SDKs, zero trackers",
                     "Password & PIN fields disable suggestions & learning",
-                    "OTPs & card numbers excluded from clipboard history"
+                    "All clipboard, word memory & backups stay 100% on your device"
                 ).forEach { line ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -243,6 +271,31 @@ fun PrivacyScreen(
                         Text(line, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
+            }
+        }
+
+        NoxPastelCard(gradientColors = NoxPalette.Mint) {
+            Text("Local Backup & Restore", color = NoxPalette.TextDark, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Export or restore your Word Memory, Pinned Clipboard & Theme colors as a local JSON file.",
+                color = NoxPalette.TextMuted,
+                fontSize = 12.5.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NoxPillChip(
+                    label = "Export Backup",
+                    selected = true,
+                    onClick = { exportLauncher.launch("nox-keyboard-backup.json") },
+                    modifier = Modifier.weight(1f)
+                )
+                NoxPillChip(
+                    label = "Restore Backup",
+                    selected = false,
+                    onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 

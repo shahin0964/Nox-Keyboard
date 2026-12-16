@@ -21,10 +21,21 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.DrawableRes
 import com.nox.keyboard.R
+import com.nox.keyboard.data.ClipItemType
 import com.nox.keyboard.data.ClipboardItem
 import com.nox.keyboard.data.KeyboardLayoutId
 import com.nox.keyboard.data.NoxThemeCatalog
 import com.nox.keyboard.data.NoxThemePalette
+import com.nox.keyboard.engine.BanglaStickerEngine
+import com.nox.keyboard.engine.BanglaStickerItem
+import com.nox.keyboard.engine.GifItem
+import com.nox.keyboard.engine.GiphyClient
+import com.nox.keyboard.engine.StylishFontEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -39,6 +50,10 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
 
     interface Listener {
         fun onInsertText(text: String)
+        fun onInsertImageUri(uriString: String)
+        fun onSendBanglaSticker(item: BanglaStickerItem)
+        fun onSendGiphyGif(item: GifItem)
+        fun onSelectTypingFont(fontId: String)
         fun onSwitchLayout(layout: KeyboardLayoutId)
         fun onSelectPanel(panel: ToolPanelType)
         fun onOpenSettings()
@@ -63,23 +78,43 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     var listener: Listener? = null
 
     private val density = resources.displayMetrics.density
+    private val panelScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var gifLoadJob: Job? = null
     private var palette: NoxThemePalette = NoxThemeCatalog.classicDark
-    private var selectedEmojiCategory = 0
+    private val recentPrefs = context.getSharedPreferences("nox_recent_emojis", Context.MODE_PRIVATE)
+    private var selectedEmojiCategory = 1 // Default to Smileys (0 is Recent 🕒)
+
+    private fun loadRecentEmojis(): List<String> {
+        val raw = recentPrefs.getString("recent_list", "").orEmpty()
+        if (raw.isBlank()) return listOf("😂", "❤️", "🔥", "👍", "🙏", "😍", "😊", "🇧🇩", "🎉", "😭", "🥰", "✨")
+        return raw.split("\u001F").filter { it.isNotBlank() }
+    }
+
+    private fun recordRecentEmoji(emo: String) {
+        val cur = loadRecentEmojis().toMutableList()
+        cur.remove(emo)
+        cur.add(0, emo)
+        val trimmed = cur.take(42)
+        recentPrefs.edit().putString("recent_list", trimmed.joinToString("\u001F")).apply()
+    }
+    private var selectedKaomojiCategory = 0
+    private var selectedGifCategory = 0
     private var selectingMode = false
     private var menuPage = 0 // 0, 1, 2
     private var isShowingMenu = false
+    private var isShowingEmoji = false
     private var currentActiveLayout: KeyboardLayoutId = KeyboardLayoutId.ENGLISH
     private var oneHandedActive = false
     private var floatingActive = false
 
-    // Horizontal swipe state for butter-smooth finger-tracking menu paging
+    // Horizontal swipe state for butter-smooth finger-tracking menu & emoji category paging
     private var swipeStartX = 0f
     private var swipeStartY = 0f
     private var isHorizontalSwiping = false
-    private var menuGridView: View? = null
+    private var swipeContentView: View? = null
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (!isShowingMenu) return super.onInterceptTouchEvent(ev)
+        if (!isShowingMenu && !isShowingEmoji) return super.onInterceptTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 swipeStartX = ev.x
@@ -89,7 +124,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_MOVE -> {
                 val dx = abs(ev.x - swipeStartX)
                 val dy = abs(ev.y - swipeStartY)
-                if (dx > 16f * density && dx > dy * 1.15f) {
+                if (dx > 18f * density && dx > dy * 1.25f) {
                     isHorizontalSwiping = true
                     return true
                 }
@@ -102,8 +137,11 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!isShowingMenu) return super.onTouchEvent(event)
-        val grid = menuGridView
+        if (!isShowingMenu && !isShowingEmoji) return super.onTouchEvent(event)
+        val content = swipeContentView
+        val curIndex = if (isShowingMenu) menuPage else selectedEmojiCategory
+        val maxIndex = if (isShowingMenu) 2 else emojiCategories.lastIndex
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 swipeStartX = event.x
@@ -112,28 +150,31 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             }
             MotionEvent.ACTION_MOVE -> {
                 val rawDx = event.x - swipeStartX
-                // Rubber-band resistance on page 0 (right drag) and page 2 (left drag)
-                val atEdge = (menuPage == 0 && rawDx > 0f) || (menuPage == 2 && rawDx < 0f)
+                val atEdge = (curIndex == 0 && rawDx > 0f) || (curIndex == maxIndex && rawDx < 0f)
                 val visualDx = if (atEdge) rawDx * 0.28f else rawDx
-                grid?.translationX = visualDx
-                grid?.alpha = (1f - (abs(visualDx) / (width.coerceAtLeast(1) * 1.3f))).coerceIn(0.45f, 1f)
+                content?.translationX = visualDx
+                content?.alpha = (1f - (abs(visualDx) / (width.coerceAtLeast(1) * 1.3f))).coerceIn(0.45f, 1f)
                 return true
             }
             MotionEvent.ACTION_UP -> {
                 val dx = event.x - swipeStartX
                 val threshold = maxOf(42f * density, width * 0.18f)
-                val nextPage = when {
-                    dx < -threshold && menuPage < 2 -> menuPage + 1
-                    dx > threshold && menuPage > 0 -> menuPage - 1
-                    else -> menuPage
+                val nextIndex = when {
+                    dx < -threshold && curIndex < maxIndex -> curIndex + 1
+                    dx > threshold && curIndex > 0 -> curIndex - 1
+                    else -> curIndex
                 }
-                if (nextPage != menuPage) {
-                    val slideDir = if (nextPage > menuPage) -1 else 1
-                    menuPage = nextPage
-                    showMenu(palette, currentActiveLayout, oneHandedActive, floatingActive, animateFromDir = slideDir)
+                if (nextIndex != curIndex) {
+                    val slideDir = if (nextIndex > curIndex) -1 else 1
+                    if (isShowingMenu) {
+                        menuPage = nextIndex
+                        showMenu(palette, currentActiveLayout, oneHandedActive, floatingActive, animateFromDir = slideDir)
+                    } else {
+                        selectedEmojiCategory = nextIndex
+                        showEmoji(palette, animateFromDir = slideDir)
+                    }
                 } else {
-                    // Smooth spring-back to center
-                    grid?.animate()
+                    content?.animate()
                         ?.translationX(0f)
                         ?.alpha(1f)
                         ?.setDuration(190L)
@@ -144,7 +185,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                grid?.animate()?.translationX(0f)?.alpha(1f)?.setDuration(160L)?.start()
+                content?.animate()?.translationX(0f)?.alpha(1f)?.setDuration(160L)?.start()
                 isHorizontalSwiping = false
                 return true
             }
@@ -178,85 +219,173 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         }
     }
 
+    private val emojiCategoryTitles = listOf(
+        "RECENT & FREQUENT",
+        "SMILEYS & EMOTION",
+        "PEOPLE & GESTURES",
+        "HEARTS & SPARKLES",
+        "ANIMALS",
+        "NATURE & WEATHER",
+        "FOOD & DRINK",
+        "ACTIVITIES & SPORTS",
+        "TRAVEL & PLACES",
+        "OBJECTS & TECH",
+        "SYMBOLS & ZODIAC",
+        "WORLD FLAGS",
+        "KAOMOJI"
+    )
+
     private val emojiCategories = listOf(
+        "🕒" to emptyList(),
         "😀" to listOf(
-            "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊",
-            "😇", "🥰", "😍", "🤩", "😘", "😗", "😚", "😙", "🥲", "😋", "😛", "😜",
-            "🤪", "😝", "🤑", "🤗", "🤭", "🫢", "🤫", "🤔", "🫡", "🤐", "🤨", "😐",
-            "😑", "😶", "🫥", "😏", "😒", "🙄", "😬", "😮‍💨", "🤥", "😌", "😔", "😪",
-            "🤤", "😴", "😷", "🤒", "🤕", "🤢", "🤮", "🤧", "🥵", "🥶", "🥴", "😵",
-            "🤯", "🤠", "🥳", "🥸", "😎", "🤓", "🧐", "😕", "🫤", "😟", "🙁", "😮",
-            "😯", "😲", "😳", "🥺", "🥹", "😦", "😧", "😨", "😰", "😥", "😢", "😭",
-            "😱", "😖", "😣", "😞", "😓", "😩", "😫", "🥱", "😤", "😡", "😠", "🤬",
-            "😈", "👿", "💀", "☠️", "💩", "🤡", "👹", "👻", "👽", "🤖"
+            "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "🫠", "😉",
+            "😊", "😇", "🥰", "😍", "🤩", "😘", "😗", "☺️", "😚", "😙", "🥲", "😋",
+            "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭", "🫢", "🫣", "🤫", "🤔", "🫡",
+            "🤐", "🤨", "😐", "😑", "😶", "🫥", "😶‍🌫️", "😏", "😒", "🙄", "😬", "😮‍💨",
+            "🤥", "🫨", "😌", "😔", "😪", "🤤", "😴", "😷", "🤒", "🤕", "🤢", "🤮",
+            "🤧", "🥵", "🥶", "🥴", "😵", "😵‍💫", "🤯", "🤠", "🥳", "🥸", "😎", "🤓",
+            "🧐", "😕", "🫤", "😟", "🙁", "☹️", "😮", "😯", "😲", "😳", "🥺", "🥹",
+            "😦", "😧", "😨", "😰", "😥", "😢", "😭", "😱", "😖", "😣", "😞", "😓",
+            "😩", "😫", "🥱", "😤", "😡", "😠", "🤬", "😈", "👿", "💀", "☠️", "💩",
+            "🤡", "👹", "👺", "👻", "👽", "👾", "🤖", "😺", "😸", "😹", "😻", "😼",
+            "😽", "🙀", "😿", "😾", "🙈", "🙉", "🙊", "💋", "💌", "💘", "💝", "💖"
         ),
         "👋" to listOf(
-            "👋", "🤚", "🖐️", "✋", "🖖", "🫱", "🫲", "🫳", "🫴", "👌", "🤌", "🤏",
-            "✌️", "🤞", "🫰", "🤟", "🤘", "🤙", "👈", "👉", "👆", "🖕", "👇", "☝️",
-            "🫵", "👍", "👎", "✊", "👊", "🤛", "🤜", "👏", "🙌", "🫶", "👐", "🤲",
-            "🤝", "🙏", "✍️", "💅", "🤳", "💪", "🦾", "👀", "👁️", "🧠", "🗣️", "👤",
-            "👥", "🫂", "👶", "👧", "🧒", "👦", "👩", "🧑", "👨", "👵", "🧓", "👴"
+            "👋", "🤚", "🖐️", "✋", "🖖", "🫱", "🫲", "🫳", "🫴", "🫷", "🫸", "👌",
+            "🤌", "🤏", "✌️", "🤞", "🫰", "🤟", "🤘", "🤙", "👈", "👉", "👆", "🖕",
+            "👇", "☝️", "🫵", "👍", "👎", "✊", "👊", "🤛", "🤜", "👏", "🙌", "🫶",
+            "👐", "🤲", "🤝", "🙏", "✍️", "💅", "🤳", "💪", "🦾", "🦿", "🦵", "🦶",
+            "👂", "🦻", "👃", "🧠", "🫀", "🫁", "🦷", "🦴", "👀", "👁️", "👅", "👄",
+            "🫦", "👶", "🧒", "👦", "👧", "🧑", "👱", "👨", "🧔", "👩", "🧓", "👴",
+            "👵", "🙍", "🙎", "🙅", "🙆", "💁", "🙋", "🧏", "🙇", "🤦", "🤷", "👮",
+            "🕵️", "💂", "🥷", "👷", "🫅", "🤴", "👸", "👳", "👲", "🧕", "🤵", "👰",
+            "🤰", "🤱", "👼", "🎅", "🤶", "🦸", "🦹", "🧙", "🧚", "🧛", "🧜", "🧝",
+            "🧞", "🧟", "💆", "💇", "🚶", "🧍", "🧎", "🏃", "💃", "🕺", "👯", "🫂"
         ),
         "❤️" to listOf(
             "❤️", "🩷", "🧡", "💛", "💚", "💙", "🩵", "💜", "🤎", "🖤", "🩶", "🤍",
             "💔", "❤️‍🔥", "❤️‍🩹", "❣️", "💕", "💞", "💓", "💗", "💖", "💘", "💝", "💟",
+            "♥️", "💌", "💋", "💍", "💎", "💐", "🌹", "🥀", "🧸", "🎀", "🎁", "🎈",
             "✨", "⭐", "🌟", "💫", "⚡", "🔥", "💥", "💢", "💨", "💦", "💤", "💯",
-            "🎉", "🎊", "🎈", "🎁", "🎀", "🏆", "🥇", "🥈", "🥉", "🎖️", "👑", "💎",
-            "✅", "❌", "⚠️", "❓", "❗", "💬", "💭", "🔔", "🎵", "🎶"
+            "🎉", "🎊", "🪅", "🪩", "🏆", "🥇", "🥈", "🥉", "🏅", "🎖️", "👑", "🪄",
+            "🎵", "🎶", "🎼", "💬", "💭", "🗯️", "🗨️", "🔔", "🔕", "📣", "📢", "🕊️"
         ),
         "🐶" to listOf(
             "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐻‍❄️", "🐨", "🐯", "🦁",
-            "🐮", "🐷", "🐸", "🐵", "🙈", "🙉", "🙊", "🐔", "🐧", "🐦", "🐤", "🦆",
-            "🦅", "🦉", "🦇", "🐺", "🐗", "🐴", "🦄", "🐝", "🦋", "🐌", "🐞", "🐢",
-            "🐍", "🦎", "🐙", "🦑", "🦐", "🦀", "🐡", "🐠", "🐟", "🐬", "🐳", "🐋",
-            "🦈", "🐊", "🐆", "🦓", "🦍", "🐘", "🦛", "🦏", "🐪", "🦒", "🦘", "🦚",
-            "🦜", "🦢", "🦩", "🕊️", "🐇", "🦝", "🦦", "🦥", "🐿️", "🦔"
+            "🐮", "🐷", "🐽", "🐸", "🐵", "🙈", "🙉", "🙊", "🐒", "🐔", "🐧", "🐦",
+            "🐤", "🐣", "🐥", "🦆", "🦅", "🦉", "🦇", "🐺", "🐗", "🐴", "🦄", "🐝",
+            "🪱", "🐛", "🦋", "🐌", "🐞", "🐜", "🪰", "🪲", "🪳", "🦟", "🦗", "🕷️",
+            "🕸️", "🦂", "🐢", "🐍", "🦎", "🦖", "🦕", "🐙", "🦑", "🦐", "🦞", "🦀",
+            "🪸", "🪼", "🐡", "🐠", "🐟", "🐬", "🐳", "🐋", "🦈", "🐊", "🐅", "🐆",
+            "🦓", "🦍", "🦧", "🦣", "🐘", "🦛", "🦏", "🐪", "🐫", "🦒", "🦘", "🦬",
+            "🐃", "🐂", "🐄", "🐎", "🐖", "🐏", "🐑", "🦙", "🐐", "🦌", "🐕", "🐩",
+            "🦮", "🐈", "🐈‍⬛", "🪶", "🐓", "🦃", "🦤", "🦚", "🦜", "🪽", "🐦‍⬛", "🪿",
+            "🦢", "🦩", "🕊️", "🐇", "🦝", "🦨", "🦡", "🦫", "🦦", "🦥", "🐁", "🐀",
+            "🐿️", "🦔", "🐾", "🐉", "🐲"
         ),
         "🌸" to listOf(
-            "🌸", "🌺", "🌹", "🥀", "🌷", "💐", "🌻", "🌼", "🪻", "🪷", "🌱", "🪴",
-            "🌲", "🌳", "🌴", "🌵", "🌾", "🌿", "☘️", "🍀", "🍁", "🍂", "🍃", "🍄",
+            "🌸", "🌺", "🌹", "🥀", "🌷", "💐", "🌻", "🌼", "🪻", "🪷", "💮", "🏵️",
+            "🌱", "🪴", "🌲", "🌳", "🌴", "🪵", "🌵", "🌾", "🌿", "☘️", "🍀", "🍁",
+            "🍂", "🍃", "🪹", "🪺", "🍄", "🐚", "🪨", "🌊", "💧", "💦", "🫧", "🔥",
             "☀️", "🌤️", "⛅", "🌥️", "☁️", "🌦️", "🌧️", "⛈️", "🌩️", "🌨️", "❄️", "☃️",
-            "🌬️", "💨", "🌪️", "🌫️", "🌈", "☔", "⚡", "🌙", "🌛", "🌜", "🌕", "🌖",
-            "🌗", "🌘", "🌑", "🌒", "🌓", "🌔", "⭐", "🌟", "✨", "☄️", "🔥", "💧",
-            "🌊", "🌍", "🌎", "🌏", "🏔️", "⛰️", "🌋", "🏝️"
+            "⛄", "🌬️", "💨", "🌪️", "🌫️", "🌈", "☔", "☂️", "⚡", "☄️", "💥", "✨",
+            "🌙", "🌛", "🌜", "🌝", "🌞", "🪐", "🌕", "🌖", "🌗", "🌘", "🌑", "🌒",
+            "🌓", "🌔", "⭐", "🌟", "🌠", "🌌", "🌍", "🌎", "🌏", "🌐", "🏔️", "⛰️",
+            "🌋", "🗻", "🏕️", "🏖️", "🏜️", "🏝️", "🏞️", "🌅", "🌄", "🌆", "🌇", "🌉"
         ),
         "🍔" to listOf(
-            "☕", "🍵", "🧋", "🥤", "🧃", "🥛", "🍺", "🥂", "🍾", "🍕", "🍔", "🍟",
-            "🌭", "🥪", "🌮", "🌯", "🥙", "🥚", "🍳", "🥘", "🍲", "🥗", "🍿", "🧈",
-            "🍜", "🍝", "🍛", "🍚", "🍙", "🍱", "🥟", "🍤", "🍥", "🥮", "🍡", "🍦",
-            "🍧", "🍨", "🍩", "🍪", "🎂", "🍰", "🧁", "🥧", "🍫", "🍬", "🍭", "🍯",
-            "🍎", "🍏", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐", "🍈", "🍒",
-            "🍑", "🥭", "🍍", "🥥", "🥝", "🍅", "🥑", "🥦", "🌶️", "🧄", "🧅", "🥔"
+            "☕", "🫖", "🍵", "🧋", "🥤", "🧃", "🥛", "🍼", "🍺", "🍻", "🥂", "🍷",
+            "🥃", "🍸", "🍹", "🧉", "🍾", "🧊", "🍕", "🍔", "🍟", "🌭", "🥪", "🌮",
+            "🌯", "🫔", "🥙", "🧆", "🥚", "🍳", "🥘", "🍲", "🫕", "🥣", "🥗", "🍿",
+            "🧈", "🧂", "🥫", "🍱", "🍘", "🍙", "🍚", "🍛", "🍜", "🍝", "🍠", "🍢",
+            "🍣", "🍤", "🍥", "🥮", "🍡", "🥟", "🥠", "🥡", "🦪", "🍦", "🍧", "🍨",
+            "🍩", "🍪", "🎂", "🍰", "🧁", "🥧", "🍫", "🍬", "🍭", "🍮", "🍯", "🥐",
+            "🥖", "🫓", "🥨", "🥯", "🥞", "🧇", "🧀", "🍖", "🍗", "🥩", "🥓", "🍎",
+            "🍏", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐", "🍈", "🍒", "🍑",
+            "🥭", "🍍", "🥥", "🥝", "🍅", "🍆", "🥑", "🥦", "🥬", "🥒", "🌶️", "🫑",
+            "🌽", "🥕", "🫒", "🧄", "🧅", "🥔", "🫚", "🫘", "🌰", "🥜"
         ),
         "⚽" to listOf(
             "⚽", "🏀", "🏈", "⚾", "🥎", "🎾", "🏐", "🏉", "🥏", "🎱", "🪀", "🏓",
-            "🏸", "🏒", "🏏", "🥅", "⛳", "🪁", "🏹", "🎣", "🤿", "🥊", "🥋", "⛸️",
-            "🎿", "🛹", "🛼", "🎯", "🎮", "🕹️", "🎲", "♟️", "🧩", "🎭", "🎨", "🎬",
-            "🎤", "🎧", "🎼", "🎹", "🥁", "🎷", "🎺", "🎸", "🎻", "🎪", "🏆", "🥇",
-            "🥈", "🥉", "🏅", "🎖️"
+            "🏸", "🏒", "🏑", "🥍", "🏏", "🪃", "🥅", "⛳", "🪁", "🛝", "🏹", "🎣",
+            "🤿", "🥊", "🥋", "🎽", "🛹", "🛼", "🛷", "⛸️", "🥌", "🎿", "⛷️", "🏂",
+            "🪂", "🏋️", "🤼", "🤸", "⛹️", "🤺", "🤾", "🏌️", "🏇", "🧘", "🏄", "🏊",
+            "🤽", "🚣", "🧗", "🚵", "🚴", "🏆", "🥇", "🥈", "🥉", "🏅", "🎖️", "🏵️",
+            "🎗️", "🎫", "🎟️", "🎪", "🤹", "🎭", "🩰", "🎨", "🎬", "🎤", "🎧", "🎼",
+            "🎹", "🪇", "🥁", "🪘", "🎷", "🎺", "🪗", "🎸", "🪕", "🎻", "🪈", "🎲",
+            "♟️", "🎯", "🎳", "🎮", "🕹️", "🎰", "🧩"
         ),
         "✈️" to listOf(
             "🚗", "🚕", "🚙", "🚌", "🚎", "🏎️", "🚓", "🚑", "🚒", "🚐", "🛻", "🚚",
-            "🚜", "🛵", "🏍️", "🚲", "🛴", "🚂", "🚆", "🚇", "✈️", "🛫", "🛬", "🚀",
-            "🛸", "🚁", "⛵", "🚤", "🛳️", "⛴️", "🏠", "🏡", "🏢", "🏥", "🏦", "🏨",
-            "🏫", "🕌", "🕍", "⛪", "🏰", "🗼", "🗽", "🎡", "🎢", "🏖️", "🏜️", "🗺️"
+            "🚛", "🚜", "🦯", "🦽", "🦼", "🛴", "🚲", "🛵", "🏍️", "🛺", "🚨", "🚔",
+            "🚍", "🚘", "🚖", "🚡", "🚠", "🚟", "🚃", "🚋", "🚞", "🚝", "🚄", "🚅",
+            "🚈", "🚂", "🚆", "🚇", "🚊", "🚉", "✈️", "🛫", "🛬", "🛩️", "💺", "🛰️",
+            "🚀", "🛸", "🚁", "🛶", "⛵", "🚤", "🛥️", "🛳️", "⛴️", "🚢", "⚓", "🛟",
+            "⛽", "🚧", "🚦", "🚥", "🗺️", "🗿", "🗽", "🗼", "🏰", "🏯", "🏟️", "🎡",
+            "🎢", "🎠", "⛲", "⛱️", "🏖️", "🏝️", "🏜️", "🌋", "⛰️", "🏔️", "🗻", "🏕️",
+            "⛺", "🏠", "🏡", "🏘️", "🏚️", "🏗️", "🏭", "🏢", "🏬", "🏣", "🏤", "🏥",
+            "🏦", "🏨", "🏪", "🏫", "🏩", "💒", "🏛️", "⛪", "🕌", "🕍", "🛕", "🕋"
         ),
         "💡" to listOf(
-            "📱", "💻", "⌨️", "🖥️", "🖨️", "📷", "🎥", "📺", "📻", "⏰", "⏱️", "🔋",
-            "🔌", "💡", "🔦", "🕯️", "💸", "💵", "💰", "💳", "💎", "⚖️", "🔧", "🔨",
-            "⚙️", "🔒", "🔓", "🔑", "🗝️", "📦", "✉️", "📧", "📝", "📚", "📖", "📌",
-            "📍", "📎", "✂️", "🗑️", "📅", "📆", "📊", "📈", "📉", "🧲", "🧪", "🔬",
-            "🔭", "🩺", "💊", "🩹", "🎁", "🎈", "🎀", "🛒"
+            "⌚", "📱", "📲", "💻", "⌨️", "🖥️", "🖨️", "🖱️", "🖲️", "🕹️", "🗜️", "💽",
+            "💾", "💿", "📀", "📼", "📷", "📸", "📹", "🎥", "📽️", "🎞️", "📞", "☎️",
+            "📟", "📠", "📺", "📻", "🎙️", "🎚️", "🎛️", "🧭", "⏱️", "⏲️", "⏰", "🕰️",
+            "⌛", "⏳", "📡", "🔋", "🪫", "🔌", "💡", "🔦", "🕯️", "🪔", "🧯", "🛢️",
+            "💸", "💵", "💴", "💶", "💷", "🪙", "💰", "💳", "🪪", "💎", "⚖️", "🪜",
+            "🧰", "🪛", "🔧", "🔨", "⚒️", "🛠️", "⛏️", "🪚", "🔩", "⚙️", "🪤", "🧱",
+            "⛓️", "🧲", "🔫", "💣", "🧨", "🪓", "🔪", "🗡️", "⚔️", "🛡️", "🔮", "📿",
+            "🧿", "🪬", "💈", "⚗️", "🔭", "🔬", "🕳️", "🩹", "🩺", "🩻", "💊", "💉",
+            "🩸", "🧬", "🦠", "🧫", "🧪", "🌡️", "🧹", "🧺", "🧻", "🚽", "🚰", "🚿",
+            "🛁", "🧼", "🪥", "🧽", "🪣", "🧴", "🔑", "🗝️", "🔒", "🔓", "📦", "✉️",
+            "📧", "📨", "📩", "📤", "📥", "📝", "📁", "📂", "📅", "📆", "📊", "📈",
+            "📉", "📋", "📌", "📍", "📎", "🖇️", "📏", "📐", "✂️", "🗑️", "📚", "📖",
+            "🔖", "🏷️", "🛒", "🛍️", "🎒", "💼", "👑", "🎩", "🕶️", "👓", "🎧"
+        ),
+        "🔣" to listOf(
+            "✅", "❌", "❎", "➕", "➖", "➗", "✖️", "♾️", "💲", "💱", "™️", "©️",
+            "®️", "〰️", "➰", "➿", "🔚", "🔙", "🔛", "🔝", "🔜", "✔️", "☑️", "🔘",
+            "🔴", "🟠", "🟡", "🟢", "🔵", "🟣", "⚫", "⚪", "🟤", "🔺", "🔻", "🔸",
+            "🔹", "🔶", "🔷", "🔳", "🔲", "▪️", "▫️", "◾", "◽", "◼️", "◻️", "🟥",
+            "🟧", "🟨", "🟩", "🟦", "🟪", "⬛", "⬜", "🟫", "🔈", "🔇", "🔉", "🔊",
+            "🔔", "🔕", "📣", "📢", "💬", "💭", "🗯️", "♠️", "♣️", "♥️", "♦️", "🃏",
+            "🎴", "🀄", "♈", "♉", "♊", "♋", "♌", "♍", "♎", "♏", "♐", "♑",
+            "♒", "♓", "⛎", "🔀", "🔁", "🔂", "▶️", "⏩", "⏭️", "⏯️", "◀️", "⏪",
+            "⏮️", "🔼", "⏫", "🔽", "⏬", "⏸️", "⏹️", "⏺️", "⏏️", "🎦", "🔅", "🔆",
+            "📶", "🛜", "📳", "📴", "⚠️", "🚸", "⛔", "🚫", "🚳", "🚭", "🚯", "🚱",
+            "🚷", "📵", "🔞", "☢️", "☣️", "⬆️", "↗️", "➡️", "↘️", "⬇️", "↙️", "⬅️",
+            "↖️", "↕️", "↔️", "↩️", "↪️", "⤴️", "⤵️", "🔃", "🔄", "❓", "❔", "❕",
+            "❗", "‼️", "⁉️", "💯", "0️⃣", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣",
+            "8️⃣", "9️⃣", "🔟", "🆕", "🆓", "🆙", "🆒", "🆗", "🆘", "🆔", "🅿️", "ℹ️"
         ),
         "🇧🇩" to listOf(
-            "🇧🇩", "🇮🇳", "🇵🇰", "🇳🇵", "🇱🇰", "🇧🇹", "🇲🇻", "🇦🇫",
-            "🇸🇦", "🇦🇪", "🇶🇦", "🇰🇼", "🇴🇲", "🇧🇭", "🇹🇷", "🇪🇬",
-            "🇲🇾", "🇮🇩", "🇸🇬", "🇹🇭", "🇻🇳", "🇵🇭", "🇯🇵", "🇰🇷",
-            "🇨🇳", "🇹🇼", "🇭🇰", "🇦🇺", "🇳🇿",
-            "🇺🇸", "🇨🇦", "🇬🇧", "🇮🇪", "🇫🇷", "🇩🇪", "🇮🇹", "🇪🇸",
-            "🇵🇹", "🇳🇱", "🇧🇪", "🇨🇭", "🇸🇪", "🇳🇴", "🇩🇰", "🇫🇮",
-            "🇵🇱", "🇺🇦", "🇷🇺", "🇬🇷", "🇧🇷", "🇦🇷", "🇲🇽", "🇿🇦",
-            "🇳🇬", "🇰🇪", "🇵🇸", "🏁", "🚩", "🏳️", "🏴"
+            // South Asia & Neighbours
+            "🇧🇩", "🇮🇳", "🇵🇰", "🇳🇵", "🇱🇰", "🇧🇹", "🇲🇻", "🇦🇫", "🇲🇲",
+            // Middle East & North Africa
+            "🇵🇸", "🇸🇦", "🇦🇪", "🇶🇦", "🇰🇼", "🇴🇲", "🇧🇭", "🇾🇪", "🇯🇴", "🇱🇧",
+            "🇸🇾", "🇮🇶", "🇮🇷", "🇹🇷", "🇪🇬", "🇲🇦", "🇩🇿", "🇹🇳", "🇱🇾", "🇸🇩",
+            // East & Southeast Asia + Central Asia
+            "🇲🇾", "🇮🇩", "🇸🇬", "🇹🇭", "🇻🇳", "🇵🇭", "🇧🇳", "🇰🇭", "🇱🇦", "🇹🇱",
+            "🇯🇵", "🇰🇷", "🇰🇵", "🇨🇳", "🇹🇼", "🇭🇰", "🇲🇴", "🇲🇳",
+            "🇰🇿", "🇺🇿", "🇹🇲", "🇰🇬", "🇹🇯", "🇦🇿", "🇦🇲", "🇬🇪",
+            // Europe
+            "🇬🇧", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "🏴󠁧󠁢󠁷󠁬󠁳󠁿", "🇮🇪", "🇫🇷", "🇩🇪", "🇮🇹", "🇪🇸", "🇵🇹",
+            "🇳🇱", "🇧🇪", "🇱🇺", "🇨🇭", "🇦🇹", "🇸🇪", "🇳🇴", "🇩🇰", "🇫🇮", "🇮🇸",
+            "🇵🇱", "🇨🇿", "🇸🇰", "🇭🇺", "🇷🇴", "🇧🇬", "🇬🇷", "🇨🇾", "🇭🇷", "🇷🇸",
+            "🇧🇦", "🇸🇮", "🇲🇪", "🇲🇰", "🇦🇱", "🇽🇰", "🇺🇦", "🇧🇾", "🇷🇺", "🇲🇩",
+            "🇪🇪", "🇱🇻", "🇱🇹", "🇲🇹", "🇲🇨", "🇦🇩", "🇱🇮", "🇸🇲", "🇻🇦", "🇪🇺",
+            // Americas
+            "🇺🇸", "🇨🇦", "🇲🇽", "🇧🇷", "🇦🇷", "🇨🇱", "🇨🇴", "🇵🇪", "🇻🇪", "🇪🇨",
+            "🇺🇾", "🇵🇾", "🇧🇴", "🇬🇾", "🇸🇷", "🇵🇦", "🇨🇷", "🇬🇹", "🇭🇳", "🇸🇻",
+            "🇳🇮", "🇧🇿", "🇨🇺", "🇯🇲", "🇭🇹", "🇩🇴", "🇵🇷", "🇧🇸", "🇹🇹", "🇧🇧",
+            // Africa
+            "🇿🇦", "🇳🇬", "🇰🇪", "🇬🇭", "🇪🇹", "🇹🇿", "🇺🇬", "🇷🇼", "🇸🇳", "🇨🇲",
+            "🇨🇮", "🇲🇱", "🇳🇪", "🇧🇫", "🇹🇩", "🇸🇴", "🇩🇯", "🇪🇷", "🇿🇲", "🇿🇼",
+            "🇲🇿", "🇦🇴", "🇳🇦", "🇧🇼", "🇲🇼", "🇲🇬", "🇲🇺", "🇸🇨", "🇨🇩", "🇨🇬",
+            "🇬🇦", "🇬🇲", "🇬🇳", "🇸🇱", "🇱🇷", "🇹🇬", "🇧🇯", "🇨🇻", "🇲🇷", "🇸🇸",
+            // Oceania
+            "🇦🇺", "🇳🇿", "🇫🇯", "🇵🇬", "🇼🇸", "🇹🇴", "🇻🇺", "🇸🇧", "🇰🇮", "🇵🇼",
+            // Special & Utility Flags
+            "🇺🇳", "🏁", "🚩", "🎌", "🏴", "🏳️", "🏴‍☠️", "🏳️‍🌈", "🏳️‍⚧️"
         ),
         "^_^" to listOf(
             "(^_^)", "(^o^)", "(≧◡≦)", "(ಥ_ಥ)", "¯\\_(ツ)_/¯", "(╯°□°)╯︵ ┻━┻",
@@ -280,6 +409,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     ) {
         palette = newPalette
         isShowingMenu = true
+        isShowingEmoji = false
         currentActiveLayout = activeLayout
         oneHandedActive = isOneHanded
         floatingActive = isFloating
@@ -314,16 +444,16 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                     listener?.onSelectPanel(ToolPanelType.NONE)
                 },
                 MenuPill(R.drawable.ic_tb_clipboard, "Clipboard", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.CLIPBOARD) },
-                MenuPill(R.drawable.ic_tb_sticker, "Sticker", hasChevron = true) {
-                    selectedEmojiCategory = emojiCategories.lastIndex
-                    listener?.onSelectPanel(ToolPanelType.EMOJI)
-                },
-                MenuPill(R.drawable.ic_tb_symbols, "Symbols", hasChevron = true) { listener?.onOpenSymbols() },
-                MenuPill(R.drawable.ic_tb_mic, "Voice", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.VOICE) }
+                MenuPill(R.drawable.ic_tb_sticker, "Sticker", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.STICKER) },
+                MenuPill(R.drawable.ic_tb_gif, "GIF", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.GIF) },
+                MenuPill(R.drawable.ic_tb_fonts, "Fonts", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.FONTS) }
             ),
             // Page 3
             listOf(
-                MenuPill(R.drawable.ic_tb_theme, "Theme", hasChevron = true) { listener?.onOpenThemes() }
+                MenuPill(R.drawable.ic_tb_theme, "Theme", hasChevron = true) { listener?.onOpenThemes() },
+                MenuPill(R.drawable.ic_tb_emoji, "Kaomoji", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.KAOMOJI) },
+                MenuPill(R.drawable.ic_tb_symbols, "Symbols", hasChevron = true) { listener?.onOpenSymbols() },
+                MenuPill(R.drawable.ic_tb_mic, "Voice", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.VOICE) }
             )
         )
 
@@ -397,7 +527,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 }
             })
         }
-        menuGridView = grid
+        swipeContentView = grid
         if (animateFromDir != 0) {
             val startOffset = (if (animateFromDir < 0) 1f else -1f) * (width.takeIf { it > 0 } ?: (320 * density).toInt()) * 0.38f
             grid.translationX = startOffset
@@ -468,9 +598,10 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         addView(root)
     }
 
-    fun showEmoji(newPalette: NoxThemePalette) {
+    fun showEmoji(newPalette: NoxThemePalette, animateFromDir: Int = 0) {
         palette = newPalette
         isShowingMenu = false
+        isShowingEmoji = true
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 
@@ -509,83 +640,507 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                     }
                 }
                 setOnClickListener {
-                    selectedEmojiCategory = idx
-                    showEmoji(palette)
+                    if (idx != selectedEmojiCategory) {
+                        val dir = if (idx > selectedEmojiCategory) -1 else 1
+                        selectedEmojiCategory = idx
+                        showEmoji(palette, animateFromDir = dir)
+                    }
                 }
             }
             tabBar.addView(tab)
         }
         tabScroll.addView(tabBar)
+        tabScroll.post {
+            val activeTabView = tabBar.getChildAt(selectedEmojiCategory)
+            if (activeTabView != null) {
+                val targetX = (activeTabView.left - (tabScroll.width - activeTabView.width) / 2).coerceAtLeast(0)
+                tabScroll.smoothScrollTo(targetX, 0)
+            }
+        }
         root.addView(tabScroll)
 
-        // Emoji grid
+        // iOS-style category header + spacious vivid 3D living emoji grid
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val items = emojiCategories[selectedEmojiCategory].second
+        val scrollBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        }
+        val catTitle = emojiCategoryTitles.getOrElse(selectedEmojiCategory) { "EMOJI" }
+        val items = if (selectedEmojiCategory == 0) {
+            loadRecentEmojis()
+        } else {
+            emojiCategories[selectedEmojiCategory].second
+        }
+        scrollBody.addView(TextView(context).apply {
+            text = "$catTitle  (${items.size})"
+            setTextColor(palette.hintText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+            setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (2 * density).toInt())
+        })
+
         val isKaomoji = selectedEmojiCategory == emojiCategories.lastIndex
-        val cols = if (isKaomoji) 3 else 8
+        val cols = if (isKaomoji) 3 else 7
         val grid = GridLayout(context).apply {
             columnCount = cols
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
+            setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
         }
         items.forEach { emo ->
             val cell = TextView(context).apply {
                 text = emo
                 gravity = Gravity.CENTER
                 setTextColor(palette.keyText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isKaomoji) 13f else 23f)
-                setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isKaomoji) 13f else 27f)
+                setPadding(0, (7 * density).toInt(), 0, (7 * density).toInt())
+                background = StateListDrawable().apply {
+                    addState(
+                        intArrayOf(android.R.attr.state_pressed),
+                        GradientDrawable().apply {
+                            setColor(palette.keyPressedBg)
+                            cornerRadius = 18f * density
+                        }
+                    )
+                    addState(intArrayOf(), GradientDrawable().apply { setColor(0x00000000) })
+                }
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = 0
                     height = LayoutParams.WRAP_CONTENT
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                 }
-                setOnClickListener { listener?.onInsertText(emo) }
+                setOnClickListener { view ->
+                    // Vivid iOS-style living spring pop animation on tap
+                    view.animate().cancel()
+                    view.scaleX = 1.36f
+                    view.scaleY = 1.36f
+                    view.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(220L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                    if (!isKaomoji) recordRecentEmoji(emo)
+                    listener?.onInsertText(emo)
+                }
             }
             grid.addView(cell)
         }
-        scroll.addView(grid)
+        scrollBody.addView(grid)
+        scroll.addView(scrollBody)
+        swipeContentView = scroll
+        if (animateFromDir != 0) {
+            val startOffset = (if (animateFromDir < 0) 1f else -1f) * (width.takeIf { it > 0 } ?: (320 * density).toInt()) * 0.36f
+            scroll.translationX = startOffset
+            scroll.alpha = 0.25f
+            scroll.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(210L)
+                .setInterpolator(DecelerateInterpolator(2f))
+                .start()
+        }
         root.addView(scroll)
+        root.addView(buildMediaBottomBar(ToolPanelType.EMOJI))
+        addView(root)
+    }
 
-        // Gboard-style bottom bar inside Emoji panel: [ABC]  [Search/Quick]  [⌫]
-        val bottomBar = LinearLayout(context).apply {
+    private fun buildMediaBottomBar(activeMedia: ToolPanelType): LinearLayout {
+        val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(palette.topBarBg)
-            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+            setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (40 * density).toInt())
         }
-        bottomBar.addView(TextView(context).apply {
-            text = "ABC"
-            gravity = Gravity.CENTER
-            setTextColor(palette.keyText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding((14 * density).toInt(), (5 * density).toInt(), (14 * density).toInt(), (5 * density).toInt())
-            background = makePillStateBg(palette.functionalKeyBg, palette.keyPressedBg, 16f)
-            setOnClickListener { listener?.onSelectPanel(ToolPanelType.NONE) }
-        })
-        bottomBar.addView(View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-        })
-        bottomBar.addView(TextView(context).apply {
+        fun makeTab(label: String, target: ToolPanelType, weight: Float = 1f) {
+            val active = activeMedia == target
+            bar.addView(TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextColor(if (active) palette.actionKeyText else palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, (32 * density).toInt(), weight).apply {
+                    marginStart = (2 * density).toInt()
+                    marginEnd = (2 * density).toInt()
+                }
+                background = makePillStateBg(
+                    normal = if (active) palette.actionKeyBg else palette.functionalKeyBg,
+                    pressed = palette.keyPressedBg,
+                    radiusDp = 16f
+                )
+                setOnClickListener { listener?.onSelectPanel(target) }
+            })
+        }
+        makeTab("ABC", ToolPanelType.NONE, 0.9f)
+        makeTab("😀", ToolPanelType.EMOJI, 0.85f)
+        makeTab("GIF", ToolPanelType.GIF, 0.9f)
+        makeTab("Sticker", ToolPanelType.STICKER, 1.1f)
+        makeTab("^_^", ToolPanelType.KAOMOJI, 0.9f)
+        bar.addView(TextView(context).apply {
             text = "⌫"
             gravity = Gravity.CENTER
             setTextColor(palette.keyText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setPadding((18 * density).toInt(), (4 * density).toInt(), (18 * density).toInt(), (4 * density).toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            layoutParams = LinearLayout.LayoutParams(0, (32 * density).toInt(), 0.85f).apply {
+                marginStart = (2 * density).toInt()
+            }
             background = makePillStateBg(palette.functionalKeyBg, palette.keyPressedBg, 16f)
             setOnClickListener { listener?.onDeleteBackward() }
         })
-        root.addView(bottomBar)
+        return bar
+    }
+
+    fun showStickers(newPalette: NoxThemePalette) {
+        palette = newPalette
+        isShowingMenu = false
+        isShowingEmoji = false
+        setBackgroundColor(palette.keyboardBg)
+        removeAllViews()
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+
+        val scroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val grid = GridLayout(context).apply {
+            columnCount = 2
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+        }
+
+        BanglaStickerEngine.stickers.forEach { item ->
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding((10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(item.startColor, item.endColor)
+                ).apply {
+                    cornerRadius = 20f * density
+                    setStroke((1.2f * density).toInt(), 0x55FFFFFF)
+                }
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = LayoutParams.WRAP_CONTENT
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins((5 * density).toInt(), (5 * density).toInt(), (5 * density).toInt(), (5 * density).toInt())
+                }
+                setOnClickListener { listener?.onSendBanglaSticker(item) }
+            }
+            card.addView(TextView(context).apply {
+                text = item.emoji
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            })
+            card.addView(TextView(context).apply {
+                text = item.titleBn
+                gravity = Gravity.CENTER
+                setTextColor(0xFFFFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            grid.addView(card)
+        }
+        scroll.addView(grid)
+        root.addView(scroll)
+        root.addView(buildMediaBottomBar(ToolPanelType.STICKER))
         addView(root)
+    }
+
+    private val kaomojiCategories = listOf(
+        "Happy" to listOf("(^_^)", "(^o^)", "(≧◡≦)", "(◠‿◠)", "(✿◠‿◠)", "(●'◡'●)", "(◕‿◕)", "(*^▽^*)", "(✧ω✧)", "(☆▽☆)", "(o^▽^o)", "(⌒‿⌒)"),
+        "Love" to listOf("(♥_♥)", "(｡♥‿♥｡)", "(づ￣ ³￣)づ", "(っ˘з(˘⌣˘ )", "(♡˙︶˙♡)", "(´∀｀)♡", "( ˘ ³˘)♥", "(๑′ᴗ‵๑)Ｉ Lᵒᵛᵉᵧₒᵤ♥", "(✿ ♥‿♥)", "(♥ω♥*)"),
+        "Cute" to listOf("(づ｡◕‿‿◕｡)づ", "(◕ᴥ◕)", "(｡･ω･｡)", "(•ө•)♡", "(⁄ ⁄•⁄ω⁄•⁄ ⁄)", "(✿´‿`)", "(つ✧ω✧)つ", "(っ´▽`)っ", "(ᵔᴥᵔ)", "(๑˃ᴗ˂)ﻭ"),
+        "Sad" to listOf("(ಥ_ಥ)", "(T_T)", "(;_;)", "(っ˘̩╭╮˘̩)っ", "(｡•́︿•̀｡)", "(╥﹏╥)", "(ಥ﹏ಥ)", "(；へ：)", "(´；ω；`)", "(｡╯︵╰｡)"),
+        "Angry" to listOf("(╯°□°)╯︵ ┻━┻", "(ಠ_ಠ)", "(¬_¬)", "(╬ Ò﹏Ó)", "(ง •̀_•́)ง", "(҂` ﾛ ´)凸", "(；一_一)", "(눈_눈)", "(ò_óˇ)", "(ノಠ益ಠ)ノ"),
+        "Shrug" to listOf("¯\\_(ツ)_/¯", "┐(￣ヘ￣)┌", "╮(╯▽╰)╭", "¯\\(°_o)/¯", "┐(‘～`；)┌", "(☞ﾟヮﾟ)☞", "☜(ﾟヮﾟ☜)", "(•_•)", "(O_O)", "(⊙_⊙)"),
+        "Animals" to listOf("ʕ•ᴥ•ʔ", "(=^･ω･^=)", "(=^･ｪ･^=)", "(^・x・^)", "▼・ᴥ・▼", "(◕(‘人‘)◕)", "(•ө•)", "くコ:彡", "(=①ω①=)", "ฅ^•ﻌ•^ฅ"),
+        "Sparkle" to listOf("✧･ﾟ: *✧･ﾟ:*", "★·.·´¯`·.·★", "｡.:*☆", "☆.｡.:*・ﾟ", "♡+:｡.｡:+♡", "★彡", "｡*ﾟ+.*.｡", "°˖✧◝(⁰▿⁰)◜✧˖°")
+    )
+
+    fun showKaomoji(newPalette: NoxThemePalette) {
+        palette = newPalette
+        isShowingMenu = false
+        isShowingEmoji = false
+        setBackgroundColor(palette.keyboardBg)
+        removeAllViews()
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+
+        val tabScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (38 * density).toInt())
+            setBackgroundColor(palette.topBarBg)
+        }
+        val tabBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((6 * density).toInt(), (3 * density).toInt(), (6 * density).toInt(), (3 * density).toInt())
+        }
+        kaomojiCategories.forEachIndexed { idx, (name, _) ->
+            val active = idx == selectedKaomojiCategory
+            tabBar.addView(TextView(context).apply {
+                text = name
+                gravity = Gravity.CENTER
+                setTextColor(if (active) palette.actionKeyText else palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (30 * density).toInt()).apply {
+                    marginEnd = (4 * density).toInt()
+                }
+                if (active) {
+                    background = GradientDrawable().apply {
+                        setColor(palette.actionKeyBg)
+                        cornerRadius = 15f * density
+                    }
+                }
+                setOnClickListener {
+                    selectedKaomojiCategory = idx
+                    showKaomoji(palette)
+                }
+            })
+        }
+        tabScroll.addView(tabBar)
+        root.addView(tabScroll)
+
+        val scroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val grid = GridLayout(context).apply {
+            columnCount = 2
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+        }
+        kaomojiCategories[selectedKaomojiCategory].second.forEach { kao ->
+            grid.addView(TextView(context).apply {
+                text = kao
+                gravity = Gravity.CENTER
+                setTextColor(palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                setPadding((8 * density).toInt(), (11 * density).toInt(), (8 * density).toInt(), (11 * density).toInt())
+                background = makePillStateBg(palette.keyBg, palette.keyPressedBg, 18f)
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = LayoutParams.WRAP_CONTENT
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                }
+                setOnClickListener { listener?.onInsertText(kao) }
+            })
+        }
+        scroll.addView(grid)
+        root.addView(scroll)
+        root.addView(buildMediaBottomBar(ToolPanelType.KAOMOJI))
+        addView(root)
+    }
+
+    fun showGif(newPalette: NoxThemePalette) {
+        palette = newPalette
+        isShowingMenu = false
+        isShowingEmoji = false
+        setBackgroundColor(palette.keyboardBg)
+        removeAllViews()
+        gifLoadJob?.cancel()
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+
+        // Category pills
+        val tabScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (38 * density).toInt())
+            setBackgroundColor(palette.topBarBg)
+        }
+        val tabBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((6 * density).toInt(), (3 * density).toInt(), (6 * density).toInt(), (3 * density).toInt())
+        }
+        GiphyClient.categories.forEachIndexed { idx, (label, _) ->
+            val active = idx == selectedGifCategory
+            tabBar.addView(TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextColor(if (active) palette.actionKeyText else palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (30 * density).toInt()).apply {
+                    marginEnd = (4 * density).toInt()
+                }
+                if (active) {
+                    background = GradientDrawable().apply {
+                        setColor(palette.actionKeyBg)
+                        cornerRadius = 15f * density
+                    }
+                }
+                setOnClickListener {
+                    selectedGifCategory = idx
+                    showGif(palette)
+                }
+            })
+        }
+        tabScroll.addView(tabBar)
+        root.addView(tabScroll)
+
+        val contentHost = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val loadingView = TextView(context).apply {
+            text = "Loading GIFs…"
+            gravity = Gravity.CENTER
+            setTextColor(palette.hintText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+        contentHost.addView(loadingView)
+        root.addView(contentHost)
+        root.addView(buildMediaBottomBar(ToolPanelType.GIF))
+        addView(root)
+
+        val query = GiphyClient.categories[selectedGifCategory].second
+        gifLoadJob = panelScope.launch {
+            val res = GiphyClient.fetchGifs(query, limit = 14)
+            res.onSuccess { items ->
+                if (items.isEmpty()) {
+                    loadingView.text = "No GIFs found. Try another category."
+                    return@onSuccess
+                }
+                contentHost.removeAllViews()
+                val scroll = ScrollView(context).apply {
+                    layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+                }
+                val grid = GridLayout(context).apply {
+                    columnCount = 2
+                    layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
+                }
+                items.forEach { gif ->
+                    val cell = FrameLayout(context).apply {
+                        background = GradientDrawable().apply {
+                            setColor(palette.keyBg)
+                            cornerRadius = 14f * density
+                        }
+                        clipToOutline = true
+                        layoutParams = GridLayout.LayoutParams().apply {
+                            width = 0
+                            height = (92 * density).toInt()
+                            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                            setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                        }
+                        setOnClickListener { listener?.onSendGiphyGif(gif) }
+                    }
+                    val img = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+                    }
+                    val badge = TextView(context).apply {
+                        text = "GIF"
+                        setTextColor(0xFFFFFFFF.toInt())
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+                        background = GradientDrawable().apply {
+                            setColor(0x99000000.toInt())
+                            cornerRadius = 8f * density
+                        }
+                        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+                            setMargins(0, 0, (6 * density).toInt(), (6 * density).toInt())
+                        }
+                    }
+                    cell.addView(img)
+                    cell.addView(badge)
+                    grid.addView(cell)
+
+                    panelScope.launch {
+                        val bmp = GiphyClient.loadThumbnail(gif.previewStillUrl)
+                        if (bmp != null) img.setImageBitmap(bmp)
+                    }
+                }
+                scroll.addView(grid)
+                contentHost.addView(scroll)
+            }.onFailure {
+                loadingView.text = "Connect to the internet to browse live GIFs."
+            }
+        }
+    }
+
+    fun showFonts(newPalette: NoxThemePalette, activeTypingFontId: String) {
+        palette = newPalette
+        isShowingMenu = false
+        isShowingEmoji = false
+        setBackgroundColor(palette.keyboardBg)
+        removeAllViews()
+
+        val scroll = ScrollView(context).apply {
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+        val grid = GridLayout(context).apply {
+            columnCount = 2
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+        }
+
+        StylishFontEngine.fonts.forEach { font ->
+            val selected = font.id == activeTypingFontId
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+                background = makePillStateBg(
+                    normal = if (selected) palette.actionKeyBg else palette.keyBg,
+                    pressed = palette.keyPressedBg,
+                    radiusDp = 20f
+                )
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = LayoutParams.WRAP_CONTENT
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                }
+                setOnClickListener {
+                    listener?.onSelectTypingFont(font.id)
+                    listener?.onSelectPanel(ToolPanelType.NONE)
+                }
+            }
+            val fg = if (selected) palette.actionKeyText else palette.keyText
+            card.addView(TextView(context).apply {
+                text = font.name
+                setTextColor(fg)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            card.addView(TextView(context).apply {
+                text = StylishFontEngine.transform("Hello 123", font.id)
+                setTextColor(fg)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            grid.addView(card)
+        }
+        scroll.addView(grid)
+        addView(scroll)
     }
 
     fun showClipboard(newPalette: NoxThemePalette, items: List<ClipboardItem>, enabled: Boolean) {
         palette = newPalette
         isShowingMenu = false
+        isShowingEmoji = false
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 
@@ -637,9 +1192,15 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
             }
             items.forEach { clip ->
+                val typeBadge = when (clip.clipType) {
+                    ClipItemType.URL -> "🔗 Link"
+                    ClipItemType.CODE -> "🔢 Code"
+                    ClipItemType.IMAGE -> "🖼️ Screenshot"
+                    ClipItemType.TEXT -> "📋 Text"
+                }
                 val card = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding((12 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+                    setPadding((12 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
                     background = makePillStateBg(palette.keyBg, palette.keyPressedBg, 18f)
                     layoutParams = GridLayout.LayoutParams().apply {
                         width = 0
@@ -647,10 +1208,23 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                         columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                         setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
                     }
-                    setOnClickListener { listener?.onInsertText(clip.text) }
+                    setOnClickListener {
+                        if (clip.clipType == ClipItemType.IMAGE && clip.imageUri.isNotBlank()) {
+                            listener?.onInsertImageUri(clip.imageUri)
+                        } else {
+                            listener?.onInsertText(clip.text)
+                        }
+                    }
                 }
                 card.addView(TextView(context).apply {
-                    text = clip.text
+                    text = typeBadge
+                    setTextColor(palette.actionKeyBg)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(0, 0, 0, (2 * density).toInt())
+                })
+                card.addView(TextView(context).apply {
+                    text = if (clip.clipType == ClipItemType.IMAGE) "Tap to paste image" else clip.text
                     maxLines = 3
                     ellipsize = TextUtils.TruncateAt.END
                     setTextColor(palette.keyText)
@@ -689,6 +1263,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     fun showTextEdit(newPalette: NoxThemePalette) {
         palette = newPalette
         isShowingMenu = false
+        isShowingEmoji = false
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 
@@ -746,6 +1321,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     fun showTranslate(newPalette: NoxThemePalette, activeLayout: KeyboardLayoutId) {
         palette = newPalette
         isShowingMenu = false
+        isShowingEmoji = false
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 
@@ -842,6 +1418,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     fun showVoice(newPalette: NoxThemePalette, statusText: String, listening: Boolean) {
         palette = newPalette
         isShowingMenu = false
+        isShowingEmoji = false
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 

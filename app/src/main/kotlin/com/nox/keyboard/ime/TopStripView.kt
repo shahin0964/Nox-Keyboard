@@ -24,6 +24,10 @@ enum class ToolPanelType {
     NONE,
     MENU,
     EMOJI,
+    GIF,
+    STICKER,
+    KAOMOJI,
+    FONTS,
     CLIPBOARD,
     TRANSLATE,
     TEXT_EDIT,
@@ -42,6 +46,7 @@ class TopStripView(context: Context) : FrameLayout(context) {
     interface Listener {
         fun onSuggestionClicked(word: String)
         fun onTogglePanel(panel: ToolPanelType)
+        fun onPanelBackOrClose()
         fun onOpenSettings()
         fun onQuickLanguageSwitch()
     }
@@ -68,6 +73,19 @@ class TopStripView(context: Context) : FrameLayout(context) {
         visibility = GONE
     }
 
+    private val clipboardRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
+        visibility = GONE
+    }
+
+    private var pendingClipIcon: String? = null
+    private var pendingClipLabel: String? = null
+    private var pendingClipOnPaste: (() -> Unit)? = null
+    private var pendingClipOnDismiss: (() -> Unit)? = null
+
     private val statusPill = TextView(context).apply {
         gravity = Gravity.CENTER
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -85,6 +103,7 @@ class TopStripView(context: Context) : FrameLayout(context) {
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (46 * density).toInt())
         addView(toolbarRow)
         addView(suggestionsRow)
+        addView(clipboardRow)
         addView(statusPill)
         rebuildToolbar()
     }
@@ -96,6 +115,115 @@ class TopStripView(context: Context) : FrameLayout(context) {
         statusPill.setTextColor(palette.actionKeyText)
         statusPill.background = make3dPillDrawable(palette.actionKeyBg, 15f)
         rebuildToolbar()
+        if (pendingClipLabel != null && activePanel == ToolPanelType.NONE && suggestionsRow.visibility != VISIBLE) {
+            renderClipboardSuggestionRow()
+        } else if (activePanel != ToolPanelType.NONE) {
+            clipboardRow.visibility = GONE
+        }
+    }
+
+    fun showClipboardSuggestion(
+        icon: String,
+        label: String,
+        onPaste: () -> Unit,
+        onDismiss: () -> Unit
+    ) {
+        pendingClipIcon = icon
+        pendingClipLabel = label
+        pendingClipOnPaste = onPaste
+        pendingClipOnDismiss = onDismiss
+        if (activePanel == ToolPanelType.NONE && suggestionsRow.visibility != VISIBLE) {
+            renderClipboardSuggestionRow()
+        }
+    }
+
+    fun clearClipboardSuggestion() {
+        pendingClipIcon = null
+        pendingClipLabel = null
+        pendingClipOnPaste = null
+        pendingClipOnDismiss = null
+        clipboardRow.visibility = GONE
+        if (suggestionsRow.visibility != VISIBLE) {
+            toolbarRow.visibility = VISIBLE
+        }
+    }
+
+    private fun renderClipboardSuggestionRow() {
+        val label = pendingClipLabel ?: return
+        val icon = pendingClipIcon ?: "📋"
+        toolbarRow.visibility = GONE
+        suggestionsRow.visibility = GONE
+        clipboardRow.visibility = VISIBLE
+        clipboardRow.removeAllViews()
+
+        clipboardRow.addView(makeCircularIconButton(R.drawable.ic_tb_menu, highlighted = false, filled = true) {
+            listener?.onTogglePanel(ToolPanelType.MENU)
+        })
+
+        // Centered Gboard-style 1-tap Clipboard Pill (Screenshot / URL / Code / Text)
+        val centerWrap = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                marginStart = (8 * density).toInt()
+                marginEnd = (8 * density).toInt()
+            }
+        }
+
+        val pill = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((12 * density).toInt(), 0, (6 * density).toInt(), 0)
+            background = makePillStateBg(
+                normal = palette.functionalKeyBg,
+                pressed = palette.keyPressedBg,
+                radiusDp = 18f
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                (36 * density).toInt(),
+                Gravity.CENTER
+            )
+            setOnClickListener {
+                val pasteAction = pendingClipOnPaste
+                clearClipboardSuggestion()
+                pasteAction?.invoke()
+            }
+        }
+
+        pill.addView(TextView(context).apply {
+            text = icon
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(0, 0, (6 * density).toInt(), 0)
+        })
+
+        pill.addView(TextView(context).apply {
+            text = label
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = (180 * density).toInt()
+            setTextColor(palette.keyText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+
+        pill.addView(TextView(context).apply {
+            text = "✕"
+            gravity = Gravity.CENTER
+            setTextColor(palette.hintText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding((10 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+            setOnClickListener {
+                val dismissAction = pendingClipOnDismiss
+                clearClipboardSuggestion()
+                dismissAction?.invoke()
+            }
+        })
+
+        centerWrap.addView(pill)
+        clipboardRow.addView(centerWrap)
+
+        clipboardRow.addView(makeCircularIconButton(R.drawable.ic_tb_mic, highlighted = false, filled = true) {
+            listener?.onTogglePanel(ToolPanelType.VOICE)
+        })
     }
 
     fun showStatusPill(message: String) {
@@ -108,10 +236,16 @@ class TopStripView(context: Context) : FrameLayout(context) {
     fun showSuggestions(words: List<String>) {
         if (words.isEmpty() || activePanel != ToolPanelType.NONE) {
             suggestionsRow.visibility = GONE
-            toolbarRow.visibility = VISIBLE
+            if (activePanel == ToolPanelType.NONE && pendingClipLabel != null) {
+                renderClipboardSuggestionRow()
+            } else {
+                clipboardRow.visibility = GONE
+                toolbarRow.visibility = VISIBLE
+            }
             return
         }
         toolbarRow.visibility = GONE
+        clipboardRow.visibility = GONE
         suggestionsRow.visibility = VISIBLE
         suggestionsRow.removeAllViews()
 
@@ -169,14 +303,14 @@ class TopStripView(context: Context) : FrameLayout(context) {
 
         val panelOpen = activePanel != ToolPanelType.NONE
 
-        // 1. Left: Four-square menu or tinted circular close button
+        // 1. Left: Four-square menu or tinted circular back/close button
         toolbarRow.addView(
             makeCircularIconButton(
                 iconRes = if (panelOpen) R.drawable.ic_tb_close else R.drawable.ic_tb_menu,
                 highlighted = panelOpen,
                 filled = true
             ) {
-                if (panelOpen) listener?.onTogglePanel(ToolPanelType.NONE)
+                if (panelOpen) listener?.onPanelBackOrClose()
                 else listener?.onTogglePanel(ToolPanelType.MENU)
             }
         )

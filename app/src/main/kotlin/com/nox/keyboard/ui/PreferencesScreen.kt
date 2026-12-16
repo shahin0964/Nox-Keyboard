@@ -3,6 +3,8 @@ package com.nox.keyboard.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,8 +36,10 @@ import androidx.compose.ui.unit.sp
 import com.nox.keyboard.data.NoxPreferencesRepository
 import com.nox.keyboard.data.NoxSettings
 import com.nox.keyboard.data.SpaceSwipeMode
+import com.nox.keyboard.engine.NoxSoundEngine
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PreferencesScreen(
     settings: NoxSettings,
@@ -102,6 +106,17 @@ fun PreferencesScreen(
             iconTint = Color(0xFFBE185D),
             icon = Icons.Rounded.TouchApp,
             onCheckedChange = { scope.launch { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.KEY_POPUP, it) } }
+        )
+
+        NoxPillToggleCard(
+            title = "Glide / Swipe Typing",
+            subtitle = "Slide your finger across English keys with neon trail",
+            checked = settings.glideTyping,
+            gradientColors = NoxPalette.Lavender,
+            badgeColor = Color(0xFFDAB6FC),
+            iconTint = Color(0xFF7E22CE),
+            icon = Icons.Rounded.TouchApp,
+            onCheckedChange = { scope.launch { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.GLIDE_TYPING, it) } }
         )
 
         // Spacebar Swipe Pill Card
@@ -177,6 +192,26 @@ fun PreferencesScreen(
                     valueRange = 10f..100f,
                     colors = SliderDefaults.colors(thumbColor = NoxPalette.AccentPurple, activeTrackColor = NoxPalette.AccentPurple)
                 )
+                Spacer(Modifier.height(8.dp))
+                Text("Key Sound Pack (Tap to preview)", color = NoxPalette.TextDark, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NoxSoundEngine.packs.forEach { pack ->
+                        NoxPillChip(
+                            label = pack.label,
+                            selected = settings.soundPack == pack.id,
+                            onClick = {
+                                scope.launch { prefsRepo.updateString(NoxPreferencesRepository.Keys.SOUND_PACK, pack.id) }
+                                if (pack.id != "system") {
+                                    NoxSoundEngine.play(pack.id, settings.soundVolumePercent, isFunctional = false)
+                                }
+                            }
+                        )
+                    }
+                }
             }
         }
 

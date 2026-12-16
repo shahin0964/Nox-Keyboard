@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,6 +83,8 @@ fun SettingsHomeScreen(
     var showTestDialog by remember { mutableStateOf(false) }
     var showProDialog by remember { mutableStateOf(false) }
     var testInput by remember { mutableStateOf("") }
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val isCompact = screenWidthDp < 370
 
     Column(
         modifier = Modifier
@@ -247,8 +252,8 @@ fun SettingsHomeScreen(
                                             append("Better")
                                         }
                                     },
-                                    fontSize = 23.sp,
-                                    lineHeight = 28.sp
+                                    fontSize = if (isCompact) 20.sp else 23.sp,
+                                    lineHeight = if (isCompact) 24.sp else 28.sp
                                 )
 
                                 Text(
@@ -479,9 +484,9 @@ fun SettingsHomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Glowing Faceted Diamond Canvas Illustration
-                        GlowingDiamondGraphic(modifier = Modifier.size(66.dp))
+                        GlowingDiamondGraphic(modifier = Modifier.size(if (isCompact) 50.dp else 64.dp))
 
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(if (isCompact) 8.dp else 10.dp))
 
                         Column(
                             modifier = Modifier.weight(1f),
@@ -504,8 +509,10 @@ fun SettingsHomeScreen(
                                     Text(
                                         text = feature,
                                         color = Color.White,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontSize = if (isCompact) 10.5.sp else 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -769,17 +776,19 @@ private fun PastelFeatureCard(
                 Text(
                     text = title,
                     color = Color(0xFF111827),
-                    fontSize = 15.5.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     color = Color(0xFF374151),
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     lineHeight = 15.sp,
-                    maxLines = 2
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

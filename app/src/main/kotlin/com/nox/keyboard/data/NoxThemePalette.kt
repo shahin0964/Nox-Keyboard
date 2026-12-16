@@ -267,6 +267,94 @@ object NoxThemeCatalog {
     )
 
     // ==================== PURE 3D FLOATING GLOSSY THEMES ====================
+    val spiderVerse3d = NoxThemePalette(
+        id = "pure3d_spider",
+        name = "Spider-Verse 3D",
+        keyboardBg = 0xFF070914.toInt(),
+        topBarBg = 0xFF0A0D1E.toInt(),
+        keyBg = 0xCC182040.toInt(),
+        keyPressedBg = 0xFFE11D48.toInt(),
+        functionalKeyBg = 0xCC21122E.toInt(),
+        actionKeyBg = 0xFFE11D48.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFFF8FAFC.toInt(),
+        hintText = 0xFF38BDF8.toInt(),
+        dividerColor = 0xFFFB7185.toInt(),
+        popupBg = 0xFFBE123C.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF2B173D.toInt(),
+        isDark = true,
+        animatedStyle = "spider",
+        is3d = true,
+        isPure3dGlossy = true
+    )
+
+    val galaxyMatrix3d = NoxThemePalette(
+        id = "pure3d_matrix",
+        name = "Galaxy Matrix 3D",
+        keyboardBg = 0xFF030D0A.toInt(),
+        topBarBg = 0xFF051410.toInt(),
+        keyBg = 0xCC0A281E.toInt(),
+        keyPressedBg = 0xFF10B981.toInt(),
+        functionalKeyBg = 0xCC071E17.toInt(),
+        actionKeyBg = 0xFF22C55E.toInt(),
+        actionKeyText = 0xFF022C22.toInt(),
+        keyText = 0xFFECFDF5.toInt(),
+        hintText = 0xFF34D399.toInt(),
+        dividerColor = 0xFF10B981.toInt(),
+        popupBg = 0xFF047857.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF0B3527.toInt(),
+        isDark = true,
+        animatedStyle = "matrix",
+        is3d = true,
+        isPure3dGlossy = true
+    )
+
+    val sakuraBreeze3d = NoxThemePalette(
+        id = "pure3d_sakura",
+        name = "Sakura Breeze 3D",
+        keyboardBg = 0xFF240F1F.toInt(),
+        topBarBg = 0xFF2C1226.toInt(),
+        keyBg = 0xCC4A1E3E.toInt(),
+        keyPressedBg = 0xFFF472B6.toInt(),
+        functionalKeyBg = 0xCC3A1630.toInt(),
+        actionKeyBg = 0xFFEC4899.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFFFFF1F7.toInt(),
+        hintText = 0xFFFBCFE8.toInt(),
+        dividerColor = 0xFFF472B6.toInt(),
+        popupBg = 0xFFDB2777.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF5B224B.toInt(),
+        isDark = true,
+        animatedStyle = "sakura",
+        is3d = true,
+        isPure3dGlossy = true
+    )
+
+    val lightningStorm3d = NoxThemePalette(
+        id = "pure3d_lightning",
+        name = "Lightning Storm 3D",
+        keyboardBg = 0xFF080A1C.toInt(),
+        topBarBg = 0xFF0C0F28.toInt(),
+        keyBg = 0xCC19214A.toInt(),
+        keyPressedBg = 0xFF38BDF8.toInt(),
+        functionalKeyBg = 0xCC121738.toInt(),
+        actionKeyBg = 0xFF0EA5E9.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFFF0F9FF.toInt(),
+        hintText = 0xFF7DD3FC.toInt(),
+        dividerColor = 0xFF38BDF8.toInt(),
+        popupBg = 0xFF0284C7.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF1F2B5C.toInt(),
+        isDark = true,
+        animatedStyle = "lightning",
+        is3d = true,
+        isPure3dGlossy = true
+    )
+
     val pure3dCrystal = NoxThemePalette(
         id = "pure3d_crystal",
         name = "3D Crystal Glass",
@@ -356,6 +444,10 @@ object NoxThemeCatalog {
     )
 
     val animated3dPresets: List<NoxThemePalette> = listOf(
+        spiderVerse3d,
+        galaxyMatrix3d,
+        sakuraBreeze3d,
+        lightningStorm3d,
         pure3dCrystal,
         pure3dGold,
         pure3dRuby,
@@ -382,6 +474,10 @@ object NoxThemeCatalog {
             Configuration.UI_MODE_NIGHT_YES
 
         val base = when (settings.themeId) {
+            "pure3d_spider" -> spiderVerse3d
+            "pure3d_matrix" -> galaxyMatrix3d
+            "pure3d_sakura" -> sakuraBreeze3d
+            "pure3d_lightning" -> lightningStorm3d
             "pure3d_crystal" -> pure3dCrystal
             "pure3d_gold" -> pure3dGold
             "pure3d_ruby" -> pure3dRuby

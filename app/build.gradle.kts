@@ -22,6 +22,8 @@ android {
         targetSdk = (project.property("NOX_TARGET_SDK") as String).toInt()
         versionCode = (project.property("NOX_VERSION_CODE") as String).toInt()
         versionName = project.property("NOX_VERSION_NAME") as String
+        val giphyKey = (System.getenv("GIPHY_API_KEY") ?: "").replace("\"", "")
+        buildConfigField("String", "GIPHY_API_KEY", "\"$giphyKey\"")
     }
 
     signingConfigs {

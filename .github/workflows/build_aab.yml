@@ -53,6 +53,8 @@ jobs:
         run: gradle testReleaseUnitTest --no-daemon
 
       - name: Build Production Release AAB only
+        env:
+          GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
         run: gradle bundleRelease --no-daemon
 
       - name: Locate AAB file
