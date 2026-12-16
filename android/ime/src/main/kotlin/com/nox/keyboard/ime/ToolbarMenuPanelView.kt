@@ -16,17 +16,17 @@ enum class ToolbarMenuTool(val icon: String, val label: String) {
     STICKERS("✦", "Stickers"),
     CLIPBOARD("📋", "Clipboard"),
     TRANSLATE("文A", "Translate"),
-    AI_ASSISTANT("✨", "AI Assist"),
-    VOICE_TYPING("🎤", "Voice"),
+    AI_ASSISTANT("✨", "AI Writing Assistant"),
+    VOICE_TYPING("🎤", "Voice Typing"),
     TEXT_TOOLS("↔", "Text Tools"),
     DICTIONARY("📖", "Dictionary"),
-    SETTINGS("⚙", "Settings"),
+    SETTINGS("⚙", "Keyboard Settings"),
 }
 
 /**
- * Dedicated Four-Square toolbar menu panel (Patch 17).
- * Opens cleanly in-place inside the bottom-anchored IME container without shifting
- * the keyboard to the top of the screen.
+ * Gboard-inspired Four-Square tools menu panel (Patch 17).
+ * Uses clean 2-column rounded pill cards with icons, labels, and smooth scrolling,
+ * anchored strictly inside the bottom IME container without shifting the keyboard.
  */
 class ToolbarMenuPanelView(
     context: Context,
@@ -48,23 +48,15 @@ class ToolbarMenuPanelView(
     ) {
         removeAllViews()
         setBackgroundColor(palette.backgroundArgb.toInt())
-        setPadding(dp(10), dp(8), dp(10), dp(10))
+        setPadding(dp(12), dp(8), dp(12), dp(12))
 
-        // Compact header with title + close button
+        // Top bar matching Gboard's circular close button + quick header
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply {
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
                 bottomMargin = dp(8)
             }
-        }
-
-        val title = TextView(context).apply {
-            text = "Keyboard Tools"
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(palette.textPrimaryArgb.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val closeBtn = TextView(context).apply {
@@ -72,17 +64,29 @@ class ToolbarMenuPanelView(
             contentDescription = "Close tools menu"
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(palette.textSecondaryArgb.toInt())
+            setTextColor(palette.textPrimaryArgb.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setPadding(dp(12), dp(6), dp(8), dp(6))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(palette.surfaceElevatedArgb.toInt())
+            }
+            layoutParams = LayoutParams(dp(34), dp(34))
             setOnClickListener { callbacks.onCloseMenu() }
         }
 
-        header.addView(title)
+        val title = TextView(context).apply {
+            text = "Nox Tools"
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(palette.textPrimaryArgb.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(12), 0, 0, 0)
+            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        }
+
         header.addView(closeBtn)
+        header.addView(title)
         addView(header)
 
-        // Filter out tools unavailable in sensitive (password/PIN) fields
         val availableTools = ToolbarMenuTool.entries.filter { tool ->
             if (!isSensitiveField) {
                 true
@@ -94,11 +98,12 @@ class ToolbarMenuPanelView(
         }
 
         val scroll = ScrollView(context).apply {
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(220))
         }
         val grid = LinearLayout(context).apply { orientation = VERTICAL }
 
-        availableTools.chunked(5).forEach { rowTools ->
+        // 2-column Gboard-inspired pill cards
+        availableTools.chunked(2).forEach { rowTools ->
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -107,19 +112,18 @@ class ToolbarMenuPanelView(
             }
 
             rowTools.forEach { tool ->
-                val tile = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    gravity = Gravity.CENTER
+                val pillCard = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                     contentDescription = tool.label
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
-                        cornerRadius = dp(12).toFloat()
-                        setColor(palette.surfaceArgb.toInt())
-                        setStroke(dp(1), palette.borderSubtleArgb.toInt())
+                        cornerRadius = dp(24).toFloat()
+                        setColor(palette.surfaceElevatedArgb.toInt())
                     }
-                    setPadding(dp(4), dp(10), dp(4), dp(10))
-                    layoutParams = LayoutParams(0, dp(64), 1f).apply {
-                        setMargins(dp(3), 0, dp(3), 0)
+                    setPadding(dp(14), dp(10), dp(12), dp(10))
+                    layoutParams = LayoutParams(0, dp(48), 1f).apply {
+                        setMargins(dp(4), 0, dp(4), 0)
                     }
                     setOnClickListener { callbacks.onSelectMenuTool(tool) }
                 }
@@ -129,29 +133,36 @@ class ToolbarMenuPanelView(
                     gravity = Gravity.CENTER
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(palette.accentArgb.toInt())
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tool.icon.length > 2) 12f else 17f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tool.icon.length > 2) 11f else 16f)
+                    layoutParams = LayoutParams(dp(26), LayoutParams.WRAP_CONTENT)
                 }
 
                 val labelView = TextView(context).apply {
                     text = tool.label
-                    gravity = Gravity.CENTER
                     maxLines = 1
                     setTextColor(palette.textPrimaryArgb.toInt())
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setPadding(0, dp(4), 0, 0)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setPadding(dp(8), 0, dp(4), 0)
+                    layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
                 }
 
-                tile.addView(iconView)
-                tile.addView(labelView)
-                row.addView(tile)
+                val chevron = TextView(context).apply {
+                    text = "›"
+                    setTextColor(palette.textSecondaryArgb.toInt())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                }
+
+                pillCard.addView(iconView)
+                pillCard.addView(labelView)
+                pillCard.addView(chevron)
+                row.addView(pillCard)
             }
 
-            // Fill trailing cells in partial rows to keep grid alignment crisp
-            repeat(5 - rowTools.size) {
+            if (rowTools.size == 1) {
                 row.addView(
                     LinearLayout(context).apply {
-                        layoutParams = LayoutParams(0, dp(64), 1f).apply {
-                            setMargins(dp(3), 0, dp(3), 0)
+                        layoutParams = LayoutParams(0, dp(48), 1f).apply {
+                            setMargins(dp(4), 0, dp(4), 0)
                         }
                     },
                 )

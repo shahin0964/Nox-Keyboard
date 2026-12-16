@@ -86,6 +86,7 @@ class NoxKeyboardView(
 
     private var isBackspaceRepeating = false
     private var alternativesPopup: PopupWindow? = null
+    private var keyPreviewPopup: PopupWindow? = null
     private var pendingLongPressRunnable: Runnable? = null
 
     private var insetLeftPx = 0
@@ -498,9 +499,44 @@ class NoxKeyboardView(
         alternativesPopup = null
     }
 
+    fun dismissKeyPreviewPopup() {
+        keyPreviewPopup?.dismiss()
+        keyPreviewPopup = null
+    }
+
+    private fun showKeyPreviewPopup(anchor: View, label: String, palette: NoxThemePalette) {
+        dismissKeyPreviewPopup()
+        if (label.length != 1) return
+        val preview = TextView(context).apply {
+            text = label
+            gravity = Gravity.CENTER
+            typeface = resolveTypeface(bold = false)
+            setTextColor(palette.textPrimaryArgb.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(palette.surfaceElevatedArgb.toInt())
+                setStroke(dp(1), palette.borderSubtleArgb.toInt())
+            }
+            elevation = dp(8).toFloat()
+        }
+        val popupWidth = (anchor.width * 1.25f).roundToInt().coerceAtLeast(dp(44))
+        val popupHeight = dp(56)
+        val popup = PopupWindow(preview, popupWidth, popupHeight, false).apply {
+            isTouchable = false
+            isFocusable = false
+        }
+        keyPreviewPopup = popup
+        val xOffset = (anchor.width - popupWidth) / 2
+        val yOffset = -anchor.height - popupHeight - dp(4)
+        runCatching { popup.showAsDropDown(anchor, xOffset, yOffset) }
+    }
+
     private fun stopActiveGestures() {
         stopBackspaceRepeat()
         dismissAlternativesPopup()
+        dismissKeyPreviewPopup()
         cancelSwipeGesture()
     }
 
@@ -691,28 +727,35 @@ class NoxKeyboardView(
         langContainer.addView(langPill)
         bar.addView(langContainer)
 
-        // 3. Optional AI shortcut (hidden in sensitive fields for privacy)
+        // 3. Right side: Optional AI shortcut + Microphone button (hidden in sensitive fields)
         if (!isSensitiveField) {
             val aiBtn = TextView(context).apply {
                 text = "✦"
                 contentDescription = "Open AI writing assistant"
                 gravity = Gravity.CENTER
                 typeface = Typeface.DEFAULT_BOLD
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 setTextColor(palette.accentArgb.toInt())
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(8).toFloat()
-                    setColor(palette.surfaceArgb.toInt())
-                    setStroke(dp(1), palette.borderSubtleArgb.toInt())
-                }
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(32))
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(32))
                 setOnClickListener { v ->
                     feedbackController.performKeyFeedback(v, KeyAction.OpenAiPanel, config)
                     listener.onKeyAction(KeyAction.OpenAiPanel)
                 }
             }
+            val micBtn = TextView(context).apply {
+                text = "🎤"
+                contentDescription = "Voice typing"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextColor(palette.textPrimaryArgb.toInt())
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(32))
+                setOnClickListener { v ->
+                    feedbackController.performKeyFeedback(v, KeyAction.OpenVoiceTyping, config)
+                    listener.onKeyAction(KeyAction.OpenVoiceTyping)
+                }
+            }
             bar.addView(aiBtn)
+            bar.addView(micBtn)
         } else {
             val spacer = View(context).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(32))
@@ -934,7 +977,7 @@ class NoxKeyboardView(
                 TypedValue.COMPLEX_UNIT_SP,
                 if (key.label.length > 1) metrics.labelTextSizeSp else metrics.letterTextSizeSp,
             )
-            background = createKeyDrawable(normalBgColor, palette.borderSubtleArgb.toInt())
+            background = createKeyDrawable(normalBgColor, palette.borderSubtleArgb.toInt(), key)
             layoutParams = LinearLayout.LayoutParams(0, metrics.keyHeightPx, key.weight).apply {
                 setMargins(metrics.horizontalGapPx, 0, metrics.horizontalGapPx, 0)
             }
@@ -1020,10 +1063,15 @@ class NoxKeyboardView(
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             longPressTriggered = false
-                            v.background = createKeyDrawable(pressedBgColor, palette.borderSubtleArgb.toInt())
+                            v.background = createKeyDrawable(pressedBgColor, palette.borderSubtleArgb.toInt(), key)
+                            applyKeyPressVisual(v, true)
+                            if (key.action is KeyAction.Text && key.label.length == 1 && key.label[0].isLetterOrDigit()) {
+                                showKeyPreviewPopup(v, key.label, palette)
+                            }
                             if (key.alternatives.isNotEmpty()) {
                                 val runnable = Runnable {
                                     longPressTriggered = true
+                                    dismissKeyPreviewPopup()
                                     showAlternativesPopup(v, key.alternatives, palette, config)
                                 }
                                 pendingLongPressRunnable = runnable
@@ -1032,7 +1080,9 @@ class NoxKeyboardView(
                             true
                         }
                         MotionEvent.ACTION_UP -> {
-                            v.background = createKeyDrawable(normalBgColor, palette.borderSubtleArgb.toInt())
+                            v.background = createKeyDrawable(normalBgColor, palette.borderSubtleArgb.toInt(), key)
+                            applyKeyPressVisual(v, false)
+                            dismissKeyPreviewPopup()
                             pendingLongPressRunnable?.let { mainHandler.removeCallbacks(it) }
                             pendingLongPressRunnable = null
                             if (!longPressTriggered) {
@@ -1042,7 +1092,9 @@ class NoxKeyboardView(
                             true
                         }
                         MotionEvent.ACTION_CANCEL -> {
-                            v.background = createKeyDrawable(normalBgColor, palette.borderSubtleArgb.toInt())
+                            v.background = createKeyDrawable(normalBgColor, palette.borderSubtleArgb.toInt(), key)
+                            applyKeyPressVisual(v, false)
+                            dismissKeyPreviewPopup()
                             pendingLongPressRunnable?.let { mainHandler.removeCallbacks(it) }
                             pendingLongPressRunnable = null
                             true
@@ -1111,11 +1163,23 @@ class NoxKeyboardView(
         popup.showAsDropDown(anchor, 0, -anchor.height - dp(54))
     }
 
-    private fun createKeyDrawable(fillColor: Int, strokeColor: Int): GradientDrawable {
+    private fun createKeyDrawable(
+        fillColor: Int,
+        strokeColor: Int,
+        key: KeySpec? = null,
+    ): GradientDrawable {
         val spec = activeThemeSpec
-        val radiusDp = spec?.keyShape?.cornerRadiusDp ?: 8f
+        val isPillKey = key?.action is KeyAction.EditorAction ||
+            key?.action is KeyAction.SwitchMode ||
+            key?.action is KeyAction.Space
+        val radiusDp = when {
+            isPillKey -> 22f
+            spec != null -> spec.keyShape.cornerRadiusDp
+            else -> 10f
+        }
         val opacity = spec?.safeKeyOpacity ?: 1.0f
-        val showBorder = spec?.showKeyBorders ?: true
+        // Gboard-inspired clean borderless keycaps by default unless custom non-built-in theme enables borders
+        val showBorder = spec?.let { !it.isBuiltIn && it.showKeyBorders } ?: false
         val borderWidthPx = if (showBorder) {
             dp((spec?.safeBorderWidthDp ?: 1f).roundToInt().coerceAtLeast(1))
         } else {

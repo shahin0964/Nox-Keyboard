@@ -38,6 +38,8 @@ import com.nox.keyboard.core.media.MediaProvider
 import com.nox.keyboard.core.media.MediaResult
 import com.nox.keyboard.core.media.SkinToneModifier
 import com.nox.keyboard.core.media.TenorMediaProvider
+import com.nox.keyboard.core.storage.NoxPreferencesStore
+import com.nox.keyboard.core.storage.noxDataStore
 import com.nox.keyboard.engine.AsyncSmartTypingEngine
 import com.nox.keyboard.engine.TypingContext
 import com.nox.keyboard.engine.swipe.KeyCenter
@@ -48,6 +50,7 @@ import com.nox.keyboard.languages.InputMethodKind
 import com.nox.keyboard.languages.LanguagePackManager
 import com.nox.keyboard.languages.TextComposer
 import com.nox.keyboard.themes.ThemeStudioRepository
+import com.nox.keyboard.themes.ThemeSyncMode
 import com.nox.keyboard.voice.AndroidSpeechVoiceController
 import com.nox.keyboard.voice.VoiceRecognitionCallbacks
 import com.nox.keyboard.voice.VoiceUiState
@@ -132,9 +135,78 @@ class KeyboardService : InputMethodService(),
         }
         stateController.reset()
         activeComposer = languageManager.activePack().composerFactory()
+        observeDataStorePreferences()
+    }
+
+    private fun observeDataStorePreferences() {
+        swipeScope.launch {
+            noxDataStore.data.collect { prefs ->
+                val cfg = stateController.config
+                val updatedConfig = cfg.copy(
+                    showNumberRow = prefs[NoxPreferencesStore.Keys.SHOW_NUMBER_ROW] ?: cfg.showNumberRow,
+                    autoCapitalization = prefs[NoxPreferencesStore.Keys.AUTO_CAPITALIZATION] ?: cfg.autoCapitalization,
+                    soundEnabled = prefs[NoxPreferencesStore.Keys.SOUND_ENABLED] ?: cfg.soundEnabled,
+                    hapticEnabled = prefs[NoxPreferencesStore.Keys.HAPTIC_ENABLED] ?: cfg.hapticEnabled,
+                    swipeConfig = cfg.swipeConfig.copy(
+                        enabled = prefs[NoxPreferencesStore.Keys.SWIPE_TYPING_ENABLED] ?: cfg.swipeConfig.enabled,
+                        showTrail = prefs[NoxPreferencesStore.Keys.SWIPE_TRAIL_ENABLED] ?: cfg.swipeConfig.showTrail,
+                    ),
+                )
+                stateController.updateConfig(updatedConfig)
+
+                smartTyping.engine.config = smartTyping.engine.config.copy(
+                    suggestionsEnabled = prefs[NoxPreferencesStore.Keys.SUGGESTIONS_ENABLED] ?: smartTyping.engine.config.suggestionsEnabled,
+                    autocorrectEnabled = prefs[NoxPreferencesStore.Keys.AUTOCORRECT_ENABLED] ?: smartTyping.engine.config.autocorrectEnabled,
+                    autoCapitalizationEnabled = prefs[NoxPreferencesStore.Keys.AUTO_CAPITALIZATION] ?: smartTyping.engine.config.autoCapitalizationEnabled,
+                    autoPunctuationEnabled = prefs[NoxPreferencesStore.Keys.AUTO_PUNCTUATION_ENABLED] ?: smartTyping.engine.config.autoPunctuationEnabled,
+                    personalizationEnabled = prefs[NoxPreferencesStore.Keys.PERSONALIZATION_ENABLED] ?: smartTyping.engine.config.personalizationEnabled,
+                )
+
+                clipboardEngine?.let { ce ->
+                    ce.config = ce.config.copy(
+                        historyEnabled = prefs[NoxPreferencesStore.Keys.CLIPBOARD_HISTORY_ENABLED] ?: ce.config.historyEnabled,
+                    )
+                }
+
+                localAnalytics.analyticsEnabled =
+                    prefs[NoxPreferencesStore.Keys.ANALYTICS_ENABLED] ?: localAnalytics.analyticsEnabled
+
+                mediaPrivacyConfig = mediaPrivacyConfig.copy(
+                    onlineMediaEnabled = prefs[NoxPreferencesStore.Keys.ONLINE_MEDIA_ENABLED] ?: mediaPrivacyConfig.onlineMediaEnabled,
+                )
+
+                prefs[NoxPreferencesStore.Keys.ACTIVE_LOCALE]?.let { locId ->
+                    if (locId != languageManager.activePack().metadata.id && languageManager.setActiveLanguage(locId)) {
+                        activeComposer = languageManager.activePack().composerFactory()
+                    }
+                }
+
+                prefs[NoxPreferencesStore.Keys.ACTIVE_THEME_ID]?.let { themeId ->
+                    themeRepository.applyTheme(themeId)
+                }
+                prefs[NoxPreferencesStore.Keys.THEME_SYNC_MODE]?.let { modeName ->
+                    runCatching { ThemeSyncMode.valueOf(modeName) }.getOrNull()?.let { mode ->
+                        themeRepository.setSyncMode(mode)
+                    }
+                }
+
+                withContext(Dispatchers.Main.immediate) {
+                    if (keyboardView != null) {
+                        renderKeyboard()
+                    }
+                }
+            }
+        }
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
+
+    override fun onComputeInsets(outInsets: Insets?) {
+        super.onComputeInsets(outInsets)
+        if (outInsets != null && !isFullscreenMode) {
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
+        }
+    }
 
     override fun onCreateInputView(): View {
         // Guarantee the IME dialog window stays strictly anchored to the bottom of the screen.
