@@ -163,32 +163,37 @@ private fun NoxCompanionRoot(
         AppScreen.LANGUAGES -> LanguagesScreen(
             settings = settings,
             prefsRepo = prefsRepo,
-            onBack = { currentScreen = AppScreen.HOME }
+            onBack = { currentScreen = AppScreen.HOME },
+            onNavigate = { currentScreen = it }
         )
 
         AppScreen.THEMES -> ThemeStudioScreen(
             settings = settings,
             prefsRepo = prefsRepo,
-            onBack = { currentScreen = AppScreen.HOME }
+            onBack = { currentScreen = AppScreen.HOME },
+            onNavigate = { currentScreen = it }
         )
 
         AppScreen.FONTS -> FontsScreen(
             settings = settings,
             prefsRepo = prefsRepo,
-            onBack = { currentScreen = AppScreen.HOME }
+            onBack = { currentScreen = AppScreen.HOME },
+            onNavigate = { currentScreen = it }
         )
 
         AppScreen.PREFERENCES -> PreferencesScreen(
             settings = settings,
             prefsRepo = prefsRepo,
-            onBack = { currentScreen = AppScreen.HOME }
+            onBack = { currentScreen = AppScreen.HOME },
+            onNavigate = { currentScreen = it }
         )
 
         AppScreen.SMART_TYPING -> SmartTypingScreen(
             settings = settings,
             prefsRepo = prefsRepo,
             userDictStore = userDictStore,
-            onBack = { currentScreen = AppScreen.HOME }
+            onBack = { currentScreen = AppScreen.HOME },
+            onNavigate = { currentScreen = it }
         )
 
         AppScreen.CLIPBOARD_PRIVACY -> ClipboardPrivacyScreen(
@@ -196,7 +201,8 @@ private fun NoxCompanionRoot(
             prefsRepo = prefsRepo,
             clipboardStore = clipboardStore,
             userDictStore = userDictStore,
-            onBack = { currentScreen = AppScreen.HOME }
+            onBack = { currentScreen = AppScreen.HOME },
+            onNavigate = { currentScreen = it }
         )
     }
 }
