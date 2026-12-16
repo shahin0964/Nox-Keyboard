@@ -1,0 +1,220 @@
+package com.nox.keyboard.data
+
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Build
+
+data class NoxThemePalette(
+    val id: String,
+    val name: String,
+    val keyboardBg: Int,
+    val topBarBg: Int,
+    val keyBg: Int,
+    val keyPressedBg: Int,
+    val functionalKeyBg: Int,
+    val actionKeyBg: Int,
+    val actionKeyText: Int,
+    val keyText: Int,
+    val hintText: Int,
+    val dividerColor: Int,
+    val popupBg: Int,
+    val popupText: Int,
+    val suggestionPrimaryBg: Int,
+    val keyBorders: Boolean = true,
+    val isDark: Boolean = false
+)
+
+object NoxThemeCatalog {
+
+    val classicLight = NoxThemePalette(
+        id = "light",
+        name = "Classic Light",
+        keyboardBg = 0xFFEAECEF.toInt(),
+        topBarBg = 0xFFE2E6EB.toInt(),
+        keyBg = 0xFFFFFFFF.toInt(),
+        keyPressedBg = 0xFFD5DCE4.toInt(),
+        functionalKeyBg = 0xFFD5DBE3.toInt(),
+        actionKeyBg = 0xFF0D9488.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFF181C20.toInt(),
+        hintText = 0xFF6B7280.toInt(),
+        dividerColor = 0xFFCBD2D9.toInt(),
+        popupBg = 0xFFFFFFFF.toInt(),
+        popupText = 0xFF111827.toInt(),
+        suggestionPrimaryBg = 0xFFD8E4E2.toInt(),
+        isDark = false
+    )
+
+    val classicDark = NoxThemePalette(
+        id = "dark",
+        name = "Ridmik Dark",
+        keyboardBg = 0xFF1B1E23.toInt(),
+        topBarBg = 0xFF15181C.toInt(),
+        keyBg = 0xFF2B2F36.toInt(),
+        keyPressedBg = 0xFF3E444F.toInt(),
+        functionalKeyBg = 0xFF23272D.toInt(),
+        actionKeyBg = 0xFF14B8A6.toInt(),
+        actionKeyText = 0xFF062320.toInt(),
+        keyText = 0xFFF1F5F9.toInt(),
+        hintText = 0xFF94A3B8.toInt(),
+        dividerColor = 0xFF323741.toInt(),
+        popupBg = 0xFF3B4252.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF263837.toInt(),
+        isDark = true
+    )
+
+    val amoledBlack = NoxThemePalette(
+        id = "amoled",
+        name = "AMOLED Black",
+        keyboardBg = 0xFF000000.toInt(),
+        topBarBg = 0xFF090B0E.toInt(),
+        keyBg = 0xFF16181D.toInt(),
+        keyPressedBg = 0xFF292E38.toInt(),
+        functionalKeyBg = 0xFF101217.toInt(),
+        actionKeyBg = 0xFF14B8A6.toInt(),
+        actionKeyText = 0xFF041D1A.toInt(),
+        keyText = 0xFFF8FAFC.toInt(),
+        hintText = 0xFF8892A0.toInt(),
+        dividerColor = 0xFF232730.toInt(),
+        popupBg = 0xFF222630.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF162B2A.toInt(),
+        isDark = true
+    )
+
+    val noxTeal = NoxThemePalette(
+        id = "nox_teal",
+        name = "Nox Teal",
+        keyboardBg = 0xFF0F1F24.toInt(),
+        topBarBg = 0xFF0B171B.toInt(),
+        keyBg = 0xFF183139.toInt(),
+        keyPressedBg = 0xFF244954.toInt(),
+        functionalKeyBg = 0xFF13272E.toInt(),
+        actionKeyBg = 0xFF2DD4BF.toInt(),
+        actionKeyText = 0xFF042F2E.toInt(),
+        keyText = 0xFFECFEFF.toInt(),
+        hintText = 0xFF89B4BC.toInt(),
+        dividerColor = 0xFF1F3E48.toInt(),
+        popupBg = 0xFF224652.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF1A3F45.toInt(),
+        isDark = true
+    )
+
+    val oceanBlue = NoxThemePalette(
+        id = "ocean",
+        name = "Ocean Blue",
+        keyboardBg = 0xFFE6EEF7.toInt(),
+        topBarBg = 0xFFDCE7F4.toInt(),
+        keyBg = 0xFFFAFCFF.toInt(),
+        keyPressedBg = 0xFFC5D8EE.toInt(),
+        functionalKeyBg = 0xFFCEDDF0.toInt(),
+        actionKeyBg = 0xFF1D4ED8.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFF0F172A.toInt(),
+        hintText = 0xFF5B7190.toInt(),
+        dividerColor = 0xFFBFD2E9.toInt(),
+        popupBg = 0xFFFFFFFF.toInt(),
+        popupText = 0xFF0F172A.toInt(),
+        suggestionPrimaryBg = 0xFFD0E0F5.toInt(),
+        isDark = false
+    )
+
+    val presets: List<NoxThemePalette> = listOf(
+        classicLight,
+        classicDark,
+        amoledBlack,
+        noxTeal,
+        oceanBlue
+    )
+
+    fun resolve(context: Context, settings: NoxSettings): NoxThemePalette {
+        val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+        val base = when (settings.themeId) {
+            "light" -> classicLight
+            "dark" -> classicDark
+            "amoled" -> amoledBlack
+            "nox_teal" -> noxTeal
+            "ocean" -> oceanBlue
+            "material_you" -> resolveDynamic(context, isNight)
+            "custom" -> buildCustom(settings)
+            else -> if (isNight) classicDark else classicLight
+        }
+        return base.copy(keyBorders = settings.keyBorders)
+    }
+
+    private fun resolveDynamic(context: Context, isNight: Boolean): NoxThemePalette {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return if (isNight) {
+                classicDark.copy(
+                    id = "material_you",
+                    name = "Material You",
+                    keyboardBg = context.getColor(android.R.color.system_neutral1_900),
+                    topBarBg = context.getColor(android.R.color.system_neutral1_900),
+                    keyBg = context.getColor(android.R.color.system_neutral1_800),
+                    functionalKeyBg = context.getColor(android.R.color.system_neutral2_800),
+                    actionKeyBg = context.getColor(android.R.color.system_accent1_200),
+                    actionKeyText = context.getColor(android.R.color.system_accent1_900)
+                )
+            } else {
+                classicLight.copy(
+                    id = "material_you",
+                    name = "Material You",
+                    keyboardBg = context.getColor(android.R.color.system_neutral1_100),
+                    topBarBg = context.getColor(android.R.color.system_neutral1_100),
+                    keyBg = context.getColor(android.R.color.system_neutral1_0),
+                    functionalKeyBg = context.getColor(android.R.color.system_neutral2_200),
+                    actionKeyBg = context.getColor(android.R.color.system_accent1_600),
+                    actionKeyText = Color.WHITE
+                )
+            }
+        }
+        return if (isNight) classicDark else classicLight
+    }
+
+    private fun buildCustom(settings: NoxSettings): NoxThemePalette {
+        val bg = settings.customBgColor
+        val key = settings.customKeyColor
+        val accent = settings.customAccentColor
+        val luminance = (0.299 * Color.red(key) + 0.587 * Color.green(key) + 0.114 * Color.blue(key)) / 255.0
+        val darkKey = luminance < 0.52
+        val text = if (darkKey) 0xFFF8FAFC.toInt() else 0xFF111827.toInt()
+        val hint = if (darkKey) 0xFFA3B1C6.toInt() else 0xFF5A6577.toInt()
+        val pressed = blendColor(key, accent, 0.25f)
+        val func = blendColor(bg, key, 0.65f)
+        val accentLum = (0.299 * Color.red(accent) + 0.587 * Color.green(accent) + 0.114 * Color.blue(accent)) / 255.0
+        val actionText = if (accentLum < 0.55) Color.WHITE else 0xFF0A1414.toInt()
+
+        return NoxThemePalette(
+            id = "custom",
+            name = "Custom Theme",
+            keyboardBg = bg,
+            topBarBg = blendColor(bg, Color.BLACK, 0.12f),
+            keyBg = key,
+            keyPressedBg = pressed,
+            functionalKeyBg = func,
+            actionKeyBg = accent,
+            actionKeyText = actionText,
+            keyText = text,
+            hintText = hint,
+            dividerColor = blendColor(bg, text, 0.18f),
+            popupBg = pressed,
+            popupText = text,
+            suggestionPrimaryBg = blendColor(bg, accent, 0.22f),
+            keyBorders = settings.keyBorders,
+            isDark = darkKey
+        )
+    }
+
+    private fun blendColor(from: Int, to: Int, ratio: Float): Int {
+        val inv = 1f - ratio
+        val r = (Color.red(from) * inv + Color.red(to) * ratio).toInt().coerceIn(0, 255)
+        val g = (Color.green(from) * inv + Color.green(to) * ratio).toInt().coerceIn(0, 255)
+        val b = (Color.blue(from) * inv + Color.blue(to) * ratio).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
+    }
+}

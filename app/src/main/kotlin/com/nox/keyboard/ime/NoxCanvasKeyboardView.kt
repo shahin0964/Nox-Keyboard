@@ -1,0 +1,519 @@
+package com.nox.keyboard.ime
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.TextView
+import com.nox.keyboard.data.NoxSettings
+import com.nox.keyboard.data.NoxThemeCatalog
+import com.nox.keyboard.data.NoxThemePalette
+import com.nox.keyboard.data.SpaceSwipeMode
+import kotlin.math.abs
+
+/**
+ * Ridmik / AOSP-style ultra-fast single-View Canvas keyboard renderer.
+ * Supports multi-touch rollover, corner hint labels, key-press popup bubbles,
+ * long-press sub-key pickers, spacebar language/cursor swipe, and backspace repeat.
+ */
+class NoxCanvasKeyboardView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : View(context, attrs) {
+
+    interface Listener {
+        fun onKeyOutput(text: String)
+        fun onAction(action: KeyAction)
+        fun onSpaceSwipe(direction: Int) // -1 left, +1 right
+        fun onCursorStep(delta: Int)
+        fun onBackspaceSwipeWord()
+        fun onKeyFeedback(isFunctional: Boolean)
+    }
+
+    var listener: Listener? = null
+
+    private var rows: List<List<KeySpec>> = emptyList()
+    private var measuredKeys: List<MeasuredKey> = emptyList()
+    private var palette: NoxThemePalette = NoxThemeCatalog.classicDark
+    private var settings: NoxSettings = NoxSettings()
+    private var bgBitmap: Bitmap? = null
+    private var capsLocked: Boolean = false
+
+    private val density = resources.displayMetrics.density
+    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    }
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.RIGHT
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    }
+    private val spacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    }
+
+    // Touch state (supports multi-touch rollover)
+    private val activePointers = HashMap<Int, MeasuredKey>()
+    private var primaryPointerId: Int = -1
+    private var downX: Float = 0f
+    private var downY: Float = 0f
+    private var lastCursorX: Float = 0f
+    private var spaceSwiped: Boolean = false
+    private var backspaceSwiped: Boolean = false
+    private var longPressTriggered: Boolean = false
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var previewPopup: PopupWindow? = null
+    private var previewTextView: TextView? = null
+    private var subKeysPopup: PopupWindow? = null
+
+    private val backspaceRepeatRunnable = object : Runnable {
+        override fun run() {
+            val active = activePointers[primaryPointerId]
+            if (active?.spec?.action == KeyAction.BACKSPACE) {
+                listener?.onAction(KeyAction.BACKSPACE)
+                listener?.onKeyFeedback(true)
+                handler.postDelayed(this, 55L)
+            }
+        }
+    }
+
+    private val longPressRunnable = Runnable {
+        val active = activePointers[primaryPointerId] ?: return@Runnable
+        if (spaceSwiped || backspaceSwiped) return@Runnable
+        val subs = active.spec.subKeys
+        if (subs.isNotEmpty()) {
+            longPressTriggered = true
+            dismissPreview()
+            showSubKeysPopup(active, subs)
+        }
+    }
+
+    fun updateState(
+        newRows: List<List<KeySpec>>,
+        newPalette: NoxThemePalette,
+        newSettings: NoxSettings,
+        isCapsLocked: Boolean = false,
+        backgroundBitmap: Bitmap? = null
+    ) {
+        val rowCountChanged = rows.size != newRows.size || settings.heightScalePercent != newSettings.heightScalePercent
+        rows = newRows
+        palette = newPalette
+        settings = newSettings
+        capsLocked = isCapsLocked
+        bgBitmap = backgroundBitmap
+        if (rowCountChanged) {
+            requestLayout()
+        }
+        computeKeyGeometry(width, height)
+        invalidate()
+    }
+
+    fun getCalculatedHeightPx(): Int {
+        val rowCount = rows.size.coerceAtLeast(4)
+        val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val baseRowDp = if (isLandscape) 40f else 52f
+        val scaledRowDp = baseRowDp * (settings.heightScalePercent / 100f)
+        val extraPaddingDp = 12f
+        return ((rowCount * scaledRowDp + extraPaddingDp) * density).toInt()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = getCalculatedHeightPx()
+        setMeasuredDimension(w, h)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        computeKeyGeometry(w, h)
+    }
+
+    private fun computeKeyGeometry(viewW: Int, viewH: Int) {
+        if (viewW <= 0 || viewH <= 0 || rows.isEmpty()) {
+            measuredKeys = emptyList()
+            return
+        }
+
+        val hPad = 4f * density
+        val vPad = 6f * density
+        val keyGapX = 4.5f * density
+        val keyGapY = 7f * density
+
+        val usableW = viewW - hPad * 2f
+        val usableH = viewH - vPad * 2f
+        val rowCount = rows.size
+        val rowH = (usableH - keyGapY * (rowCount - 1)) / rowCount
+
+        val out = ArrayList<MeasuredKey>(48)
+        rows.forEachIndexed { rowIdx, row ->
+            val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
+            // Symmetrical inset for 9-key home rows (Ridmik / Gboard look)
+            val isNineLetterRow = row.size == 9 && row.all { it.action == KeyAction.CHARACTER }
+            val sideInset = if (isNineLetterRow) (usableW / 10f) * 0.5f else 0f
+            val rowUsableW = usableW - sideInset * 2f
+            val totalGaps = keyGapX * (row.size - 1)
+            val unitW = (rowUsableW - totalGaps) / totalWeight
+
+            var curX = hPad + sideInset
+            val top = vPad + rowIdx * (rowH + keyGapY)
+            val bottom = top + rowH
+
+            for (spec in row) {
+                val kw = unitW * spec.weight
+                out.add(MeasuredKey(spec, RectF(curX, top, curX + kw, bottom)))
+                curX += kw + keyGapX
+            }
+        }
+        measuredKeys = out
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+
+        // 1. Background color or custom photo
+        canvas.drawColor(palette.keyboardBg)
+        bgBitmap?.let { bmp ->
+            val dst = RectF(0f, 0f, width.toFloat(), height.toFloat())
+            val alphaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                alpha = ((settings.customPhotoAlpha.coerceIn(10, 100) / 100f) * 255).toInt()
+            }
+            canvas.drawBitmap(bmp, null, dst, alphaPaint)
+        }
+
+        val radius = 5.5f * density
+        val pressedKeys = activePointers.values.toSet()
+
+        for (mk in measuredKeys) {
+            val spec = mk.spec
+            val r = mk.rect
+            val isPressed = mk in pressedKeys
+
+            // Key background
+            val bgColor = when {
+                isPressed -> palette.keyPressedBg
+                spec.isAction -> palette.actionKeyBg
+                spec.action == KeyAction.SHIFT && capsLocked -> palette.actionKeyBg
+                spec.isFunctional -> palette.functionalKeyBg
+                else -> palette.keyBg
+            }
+
+            if (palette.keyBorders || isPressed || spec.isAction || spec.action == KeyAction.SPACE) {
+                if (palette.keyBorders && !isPressed) {
+                    shadowPaint.color = if (palette.isDark) 0x55000000 else 0x26000000
+                    canvas.drawRoundRect(
+                        r.left, r.top + 1.2f * density, r.right, r.bottom + 1.2f * density,
+                        radius, radius, shadowPaint
+                    )
+                }
+                keyPaint.color = bgColor
+                val corner = if (spec.isAction || spec.action == KeyAction.SPACE) r.height() * 0.45f else radius
+                canvas.drawRoundRect(r, corner, corner, keyPaint)
+            }
+
+            // Corner hint label (top-right)
+            if (settings.showHintLabels && spec.hint.isNotEmpty()) {
+                hintPaint.color = palette.hintText
+                hintPaint.textSize = 9.5f * density
+                canvas.drawText(
+                    spec.hint,
+                    r.right - 4f * density,
+                    r.top + 11.5f * density,
+                    hintPaint
+                )
+            }
+
+            // Primary key label
+            val textColor = when {
+                spec.isAction -> palette.actionKeyText
+                spec.action == KeyAction.SHIFT && capsLocked -> palette.actionKeyText
+                else -> palette.keyText
+            }
+            if (spec.action == KeyAction.SPACE) {
+                spacePaint.color = palette.hintText
+                spacePaint.textSize = 13f * density
+                val baseY = r.centerY() - (spacePaint.descent() + spacePaint.ascent()) / 2f
+                canvas.drawText(spec.label, r.centerX(), baseY, spacePaint)
+            } else {
+                labelPaint.color = textColor
+                labelPaint.textSize = when {
+                    spec.label.length >= 3 -> 13.5f * density
+                    spec.isFunctional -> 18f * density
+                    else -> 20.5f * density
+                }
+                val baseY = r.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+                canvas.drawText(spec.label, r.centerX(), baseY, labelPaint)
+            }
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val actionIndex = event.actionIndex
+        val pointerId = event.getPointerId(actionIndex)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                dismissSubKeys()
+                val x = event.getX(actionIndex)
+                val y = event.getY(actionIndex)
+                val hit = findKeyAt(x, y) ?: return true
+
+                // Multi-touch rollover: commit previous finger's character key immediately
+                if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && primaryPointerId != -1) {
+                    val prevKey = activePointers.remove(primaryPointerId)
+                    if (prevKey != null && prevKey.spec.action == KeyAction.CHARACTER && !longPressTriggered) {
+                        listener?.onKeyOutput(prevKey.spec.output)
+                    }
+                    cancelPendingRunnables()
+                    dismissPreview()
+                }
+
+                primaryPointerId = pointerId
+                activePointers[pointerId] = hit
+                downX = x
+                downY = y
+                lastCursorX = x
+                spaceSwiped = false
+                backspaceSwiped = false
+                longPressTriggered = false
+
+                listener?.onKeyFeedback(hit.spec.isFunctional || hit.spec.isAction)
+
+                if (hit.spec.action == KeyAction.BACKSPACE) {
+                    listener?.onAction(KeyAction.BACKSPACE)
+                    handler.postDelayed(backspaceRepeatRunnable, 380L)
+                } else if (hit.spec.action == KeyAction.CHARACTER) {
+                    if (settings.keyPopup) showPreview(hit)
+                    if (hit.spec.subKeys.isNotEmpty()) {
+                        handler.postDelayed(longPressRunnable, settings.longPressDelayMs.toLong())
+                    }
+                }
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (pointerId != primaryPointerId && event.findPointerIndex(primaryPointerId) < 0) return true
+                val idx = event.findPointerIndex(primaryPointerId)
+                if (idx < 0) return true
+                val x = event.getX(idx)
+                val y = event.getY(idx)
+                val current = activePointers[primaryPointerId] ?: return true
+
+                // Spacebar horizontal swipe: language switch or cursor step
+                if (current.spec.action == KeyAction.SPACE) {
+                    val dx = x - downX
+                    if (settings.spaceSwipeMode == SpaceSwipeMode.MOVE_CURSOR) {
+                        val stepPx = 18f * density
+                        val delta = x - lastCursorX
+                        if (abs(delta) >= stepPx) {
+                            spaceSwiped = true
+                            listener?.onCursorStep(if (delta > 0) 1 else -1)
+                            lastCursorX = x
+                        }
+                    } else if (!spaceSwiped && abs(dx) >= 48f * density) {
+                        spaceSwiped = true
+                        listener?.onSpaceSwipe(if (dx > 0) 1 else -1)
+                    }
+                    return true
+                }
+
+                // Backspace swipe left to delete whole word
+                if (current.spec.action == KeyAction.BACKSPACE) {
+                    if (!backspaceSwiped && (downX - x) >= 46f * density) {
+                        backspaceSwiped = true
+                        handler.removeCallbacks(backspaceRepeatRunnable)
+                        listener?.onBackspaceSwipeWord()
+                    }
+                    return true
+                }
+
+                // If finger slides to another key while not in long-press popup
+                if (!longPressTriggered) {
+                    val hovered = findKeyAt(x, y)
+                    if (hovered != null && hovered != current && hovered.spec.action == KeyAction.CHARACTER) {
+                        cancelPendingRunnables()
+                        activePointers[primaryPointerId] = hovered
+                        if (settings.keyPopup) showPreview(hovered)
+                        if (hovered.spec.subKeys.isNotEmpty()) {
+                            handler.postDelayed(longPressRunnable, settings.longPressDelayMs.toLong())
+                        }
+                        invalidate()
+                    }
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                cancelPendingRunnables()
+                dismissPreview()
+                val released = activePointers.remove(pointerId)
+                if (pointerId == primaryPointerId) {
+                    primaryPointerId = -1
+                }
+                if (released != null && !longPressTriggered) {
+                    when (released.spec.action) {
+                        KeyAction.CHARACTER -> listener?.onKeyOutput(released.spec.output)
+                        KeyAction.BACKSPACE -> Unit // already fired on down/repeat
+                        KeyAction.SPACE -> if (!spaceSwiped) listener?.onAction(KeyAction.SPACE)
+                        else -> listener?.onAction(released.spec.action)
+                    }
+                }
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                cancelPendingRunnables()
+                dismissPreview()
+                dismissSubKeys()
+                activePointers.clear()
+                primaryPointerId = -1
+                invalidate()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun findKeyAt(x: Float, y: Float): MeasuredKey? {
+        for (mk in measuredKeys) {
+            if (mk.rect.contains(x, y)) return mk
+        }
+        // Nearest key fallback inside padding gaps
+        var best: MeasuredKey? = null
+        var bestDist = Float.MAX_VALUE
+        for (mk in measuredKeys) {
+            val dx = x - mk.rect.centerX()
+            val dy = y - mk.rect.centerY()
+            val d = dx * dx + dy * dy
+            if (d < bestDist) {
+                bestDist = d
+                best = mk
+            }
+        }
+        return best
+    }
+
+    private fun showPreview(mk: MeasuredKey) {
+        if (!isAttachedToWindow || windowToken == null) return
+        val tv = previewTextView ?: TextView(context).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }.also { previewTextView = it }
+
+        tv.text = mk.spec.label
+        tv.setTextColor(palette.popupText)
+        tv.background = GradientDrawable().apply {
+            setColor(palette.popupBg)
+            cornerRadius = 10f * density
+            setStroke((1f * density).toInt(), palette.dividerColor)
+        }
+
+        val popW = (mk.rect.width() * 1.35f).toInt().coerceAtLeast((48 * density).toInt())
+        val popH = (58 * density).toInt()
+
+        val popup = previewPopup ?: PopupWindow(tv, popW, popH, false).apply {
+            isTouchable = false
+            elevation = 8f * density
+        }.also { previewPopup = it }
+
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        val px = (loc[0] + mk.rect.centerX() - popW / 2f).toInt().coerceAtLeast(4)
+        val py = (loc[1] + mk.rect.top - popH - 6 * density).toInt().coerceAtLeast(4)
+
+        if (popup.isShowing) {
+            popup.update(px, py, popW, popH)
+        } else {
+            runCatching { popup.showAtLocation(this, Gravity.NO_GRAVITY, px, py) }
+        }
+    }
+
+    private fun showSubKeysPopup(mk: MeasuredKey, subs: List<String>) {
+        if (!isAttachedToWindow || windowToken == null) return
+        dismissSubKeys()
+
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(palette.popupBg)
+                cornerRadius = 10f * density
+                setStroke((1f * density).toInt(), palette.dividerColor)
+            }
+        }
+
+        val itemSize = (40 * density).toInt()
+        for (ch in subs) {
+            val btn = TextView(context).apply {
+                text = ch
+                gravity = Gravity.CENTER
+                setTextColor(palette.popupText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                layoutParams = LinearLayout.LayoutParams(itemSize, itemSize)
+                setOnClickListener {
+                    listener?.onKeyOutput(ch)
+                    listener?.onKeyFeedback(false)
+                    dismissSubKeys()
+                }
+            }
+            row.addView(btn)
+        }
+
+        val popup = PopupWindow(
+            row,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            false
+        ).apply {
+            isOutsideTouchable = true
+            elevation = 10f * density
+        }
+        subKeysPopup = popup
+
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        val estW = subs.size * itemSize + (12 * density).toInt()
+        val px = (loc[0] + mk.rect.centerX() - estW / 2f).toInt()
+            .coerceIn(8, (width - estW - 8).coerceAtLeast(8))
+        val py = (loc[1] + mk.rect.top - itemSize - 14 * density).toInt().coerceAtLeast(4)
+        runCatching { popup.showAtLocation(this, Gravity.NO_GRAVITY, px, py) }
+    }
+
+    private fun cancelPendingRunnables() {
+        handler.removeCallbacks(backspaceRepeatRunnable)
+        handler.removeCallbacks(longPressRunnable)
+    }
+
+    fun dismissPopups() {
+        cancelPendingRunnables()
+        dismissPreview()
+        dismissSubKeys()
+    }
+
+    private fun dismissPreview() {
+        runCatching { previewPopup?.dismiss() }
+    }
+
+    private fun dismissSubKeys() {
+        runCatching { subKeysPopup?.dismiss() }
+        subKeysPopup = null
+    }
+}

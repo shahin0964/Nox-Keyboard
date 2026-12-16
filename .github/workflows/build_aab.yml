@@ -1,0 +1,86 @@
+name: Build Release AAB
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-aab:
+    name: Build Signed Android App Bundle (.aab)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Decode release keystore and key.properties
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+            cat <<EOF > key.properties
+          storeFile=app/release-keystore.jks
+          storePassword=${KEYSTORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          EOF
+            echo "Release signing configured."
+          else
+            echo "KEYSTORE_BASE64 secret not set; building unsigned release AAB."
+          fi
+
+      - name: Run unit tests
+        run: gradle testReleaseUnitTest --no-daemon
+
+      - name: Build Production Release AAB only
+        run: gradle bundleRelease --no-daemon
+
+      - name: Locate AAB file
+        id: aab
+        run: |
+          AAB_PATH=$(find app/build/outputs/bundle -name "*.aab" | head -n 1)
+          if [ -z "$AAB_PATH" ]; then
+            echo "ERROR: No .aab file generated!"
+            exit 1
+          fi
+          VERSION_NAME=$(grep -E '^NOX_VERSION_NAME=' gradle.properties | cut -d'=' -f2 | tr -d '\r')
+          OUT_NAME="Nox-Keyboard-v${VERSION_NAME}-release.aab"
+          cp "$AAB_PATH" "${OUT_NAME}"
+          echo "aab_file=${OUT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          ls -lh "${OUT_NAME}"
+
+      - name: Upload AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nox-keyboard-aab-v${{ steps.aab.outputs.version_name }}
+          path: ${{ steps.aab.outputs.aab_file }}
+          if-no-files-found: error
+
+      - name: Publish GitHub Release with AAB only
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.aab.outputs.version_name }}
+          name: Nox Keyboard v${{ steps.aab.outputs.version_name }} (AAB)
+          body_path: docs/RELEASE_NOTES.md
+          files: ${{ steps.aab.outputs.aab_file }}

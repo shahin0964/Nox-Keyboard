@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nox Keyboard</string>
+    <string name="ime_name">Nox Keyboard</string>
+    <string name="subtype_en">English (QWERTY)</string>
+    <string name="subtype_bn_avro">বাংলা (অভ্র ফোনেটিক)</string>
+    <string name="subtype_bn_probhat">বাংলা (প্রভাত)</string>
+    <string name="subtype_bn_jatiyo">বাংলা (জাতীয়)</string>
+</resources>

@@ -1,0 +1,160 @@
+package com.nox.keyboard.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+val Context.noxDataStore: DataStore<Preferences> by preferencesDataStore(name = "nox_keyboard_prefs")
+
+enum class KeyboardLayoutId(val id: String, val displayName: String, val spaceLabel: String, val isBengali: Boolean) {
+    ENGLISH("en_qwerty", "English (QWERTY)", "English", false),
+    BN_AVRO("bn_avro", "বাংলা (অভ্র ফোনেটিক)", "অভ্র", true),
+    BN_PROBHAT("bn_probhat", "বাংলা (প্রভাত)", "প্রভাত", true),
+    BN_JATIYO("bn_jatiyo", "বাংলা (জাতীয়)", "জাতীয়", true);
+
+    companion object {
+        fun fromId(id: String?): KeyboardLayoutId = entries.find { it.id == id } ?: ENGLISH
+    }
+}
+
+enum class SpaceSwipeMode(val id: String, val label: String) {
+    SWITCH_LANGUAGE("language", "Switch Language (Ridmik style)"),
+    MOVE_CURSOR("cursor", "Move Cursor");
+
+    companion object {
+        fun fromId(id: String?): SpaceSwipeMode = entries.find { it.id == id } ?: SWITCH_LANGUAGE
+    }
+}
+
+data class NoxSettings(
+    val activeLayout: KeyboardLayoutId = KeyboardLayoutId.ENGLISH,
+    val enableEnglish: Boolean = true,
+    val enableAvro: Boolean = true,
+    val enableProbhat: Boolean = true,
+    val enableJatiyo: Boolean = true,
+    val themeId: String = "system",
+    val keyBorders: Boolean = true,
+    val customBgColor: Int = 0xFF1B1D22.toInt(),
+    val customKeyColor: Int = 0xFF2B2E36.toInt(),
+    val customAccentColor: Int = 0xFF0D9488.toInt(),
+    val customPhotoUri: String = "",
+    val customPhotoAlpha: Int = 65,
+    val heightScalePercent: Int = 100, // 85..125
+    val numberRow: Boolean = false,
+    val showHintLabels: Boolean = true,
+    val keyPopup: Boolean = true,
+    val soundEnabled: Boolean = false,
+    val soundVolumePercent: Int = 50,
+    val vibrationEnabled: Boolean = true,
+    val vibrationMs: Int = 16,
+    val longPressDelayMs: Int = 300,
+    val spaceSwipeMode: SpaceSwipeMode = SpaceSwipeMode.SWITCH_LANGUAGE,
+    val showSuggestions: Boolean = true,
+    val autoCapitalize: Boolean = true,
+    val doubleSpacePeriod: Boolean = true,
+    val nextWordPrediction: Boolean = true,
+    val learnUserWords: Boolean = true,
+    val clipboardEnabled: Boolean = true,
+    val clipboardRetentionHours: Int = 24
+) {
+    fun enabledLayouts(): List<KeyboardLayoutId> {
+        val list = mutableListOf<KeyboardLayoutId>()
+        if (enableEnglish) list.add(KeyboardLayoutId.ENGLISH)
+        if (enableAvro) list.add(KeyboardLayoutId.BN_AVRO)
+        if (enableProbhat) list.add(KeyboardLayoutId.BN_PROBHAT)
+        if (enableJatiyo) list.add(KeyboardLayoutId.BN_JATIYO)
+        return if (list.isEmpty()) listOf(KeyboardLayoutId.ENGLISH) else list
+    }
+}
+
+class NoxPreferencesRepository(private val context: Context) {
+
+    object Keys {
+        val ACTIVE_LAYOUT = stringPreferencesKey("active_layout")
+        val ENABLE_ENGLISH = booleanPreferencesKey("enable_english")
+        val ENABLE_AVRO = booleanPreferencesKey("enable_avro")
+        val ENABLE_PROBHAT = booleanPreferencesKey("enable_probhat")
+        val ENABLE_JATIYO = booleanPreferencesKey("enable_jatiyo")
+        val THEME_ID = stringPreferencesKey("theme_id")
+        val KEY_BORDERS = booleanPreferencesKey("key_borders")
+        val CUSTOM_BG_COLOR = intPreferencesKey("custom_bg_color")
+        val CUSTOM_KEY_COLOR = intPreferencesKey("custom_key_color")
+        val CUSTOM_ACCENT_COLOR = intPreferencesKey("custom_accent_color")
+        val CUSTOM_PHOTO_URI = stringPreferencesKey("custom_photo_uri")
+        val CUSTOM_PHOTO_ALPHA = intPreferencesKey("custom_photo_alpha")
+        val HEIGHT_SCALE = intPreferencesKey("height_scale")
+        val NUMBER_ROW = booleanPreferencesKey("number_row")
+        val SHOW_HINTS = booleanPreferencesKey("show_hints")
+        val KEY_POPUP = booleanPreferencesKey("key_popup")
+        val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val SOUND_VOLUME = intPreferencesKey("sound_volume")
+        val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
+        val VIBRATION_MS = intPreferencesKey("vibration_ms")
+        val LONG_PRESS_DELAY = intPreferencesKey("long_press_delay")
+        val SPACE_SWIPE_MODE = stringPreferencesKey("space_swipe_mode")
+        val SHOW_SUGGESTIONS = booleanPreferencesKey("show_suggestions")
+        val AUTO_CAPITALIZE = booleanPreferencesKey("auto_capitalize")
+        val DOUBLE_SPACE_PERIOD = booleanPreferencesKey("double_space_period")
+        val NEXT_WORD_PREDICTION = booleanPreferencesKey("next_word_prediction")
+        val LEARN_USER_WORDS = booleanPreferencesKey("learn_user_words")
+        val CLIPBOARD_ENABLED = booleanPreferencesKey("clipboard_enabled")
+        val CLIPBOARD_RETENTION_HOURS = intPreferencesKey("clipboard_retention_hours")
+    }
+
+    val settingsFlow: Flow<NoxSettings> = context.noxDataStore.data.map { p ->
+        NoxSettings(
+            activeLayout = KeyboardLayoutId.fromId(p[Keys.ACTIVE_LAYOUT]),
+            enableEnglish = p[Keys.ENABLE_ENGLISH] ?: true,
+            enableAvro = p[Keys.ENABLE_AVRO] ?: true,
+            enableProbhat = p[Keys.ENABLE_PROBHAT] ?: true,
+            enableJatiyo = p[Keys.ENABLE_JATIYO] ?: true,
+            themeId = p[Keys.THEME_ID] ?: "system",
+            keyBorders = p[Keys.KEY_BORDERS] ?: true,
+            customBgColor = p[Keys.CUSTOM_BG_COLOR] ?: 0xFF1B1D22.toInt(),
+            customKeyColor = p[Keys.CUSTOM_KEY_COLOR] ?: 0xFF2B2E36.toInt(),
+            customAccentColor = p[Keys.CUSTOM_ACCENT_COLOR] ?: 0xFF0D9488.toInt(),
+            customPhotoUri = p[Keys.CUSTOM_PHOTO_URI] ?: "",
+            customPhotoAlpha = p[Keys.CUSTOM_PHOTO_ALPHA] ?: 65,
+            heightScalePercent = p[Keys.HEIGHT_SCALE] ?: 100,
+            numberRow = p[Keys.NUMBER_ROW] ?: false,
+            showHintLabels = p[Keys.SHOW_HINTS] ?: true,
+            keyPopup = p[Keys.KEY_POPUP] ?: true,
+            soundEnabled = p[Keys.SOUND_ENABLED] ?: false,
+            soundVolumePercent = p[Keys.SOUND_VOLUME] ?: 50,
+            vibrationEnabled = p[Keys.VIBRATION_ENABLED] ?: true,
+            vibrationMs = p[Keys.VIBRATION_MS] ?: 16,
+            longPressDelayMs = p[Keys.LONG_PRESS_DELAY] ?: 300,
+            spaceSwipeMode = SpaceSwipeMode.fromId(p[Keys.SPACE_SWIPE_MODE]),
+            showSuggestions = p[Keys.SHOW_SUGGESTIONS] ?: true,
+            autoCapitalize = p[Keys.AUTO_CAPITALIZE] ?: true,
+            doubleSpacePeriod = p[Keys.DOUBLE_SPACE_PERIOD] ?: true,
+            nextWordPrediction = p[Keys.NEXT_WORD_PREDICTION] ?: true,
+            learnUserWords = p[Keys.LEARN_USER_WORDS] ?: true,
+            clipboardEnabled = p[Keys.CLIPBOARD_ENABLED] ?: true,
+            clipboardRetentionHours = p[Keys.CLIPBOARD_RETENTION_HOURS] ?: 24
+        )
+    }
+
+    suspend fun updateBoolean(key: Preferences.Key<Boolean>, value: Boolean) {
+        context.noxDataStore.edit { it[key] = value }
+    }
+
+    suspend fun updateInt(key: Preferences.Key<Int>, value: Int) {
+        context.noxDataStore.edit { it[key] = value }
+    }
+
+    suspend fun updateString(key: Preferences.Key<String>, value: String) {
+        context.noxDataStore.edit { it[key] = value }
+    }
+
+    suspend fun setActiveLayout(layout: KeyboardLayoutId) {
+        context.noxDataStore.edit { it[Keys.ACTIVE_LAYOUT] = layout.id }
+    }
+}
