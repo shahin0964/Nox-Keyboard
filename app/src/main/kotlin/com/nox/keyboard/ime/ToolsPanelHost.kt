@@ -1,6 +1,7 @@
 package com.nox.keyboard.ime
 
 import android.content.Context
+import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -11,9 +12,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.annotation.DrawableRes
+import com.nox.keyboard.R
 import com.nox.keyboard.data.ClipboardItem
 import com.nox.keyboard.data.KeyboardLayoutId
 import com.nox.keyboard.data.NoxThemeCatalog
@@ -185,7 +189,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         removeAllViews()
 
         data class MenuPill(
-            val icon: String,
+            @DrawableRes val iconRes: Int,
             val label: String,
             val hasChevron: Boolean = false,
             val highlighted: Boolean = false,
@@ -193,35 +197,35 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         )
 
         val pages: List<List<MenuPill>> = listOf(
-            // Page 1 (Image 6)
+            // Page 1
             listOf(
-                MenuPill("😀", "Emoji", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.EMOJI) },
-                MenuPill("📱", "One-handed", highlighted = oneHandedActive) { listener?.onToggleOneHanded() },
-                MenuPill("↔", "Text editing", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.TEXT_EDIT) },
-                MenuPill("↗", "Share Nox") { listener?.onShareApp() },
-                MenuPill("⤢", "Resize") { listener?.onCycleResize() },
-                MenuPill("⌨", "Floating", highlighted = floatingActive) { listener?.onToggleFloating() }
+                MenuPill(R.drawable.ic_tb_emoji, "Emoji", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.EMOJI) },
+                MenuPill(R.drawable.ic_tb_onehand, "One-handed", highlighted = oneHandedActive) { listener?.onToggleOneHanded() },
+                MenuPill(R.drawable.ic_tb_text_edit, "Text editing", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.TEXT_EDIT) },
+                MenuPill(R.drawable.ic_tb_share, "Share Nox") { listener?.onShareApp() },
+                MenuPill(R.drawable.ic_tb_resize, "Resize") { listener?.onCycleResize() },
+                MenuPill(R.drawable.ic_tb_floating, "Floating", highlighted = floatingActive) { listener?.onToggleFloating() }
             ),
-            // Page 2 (Images 4 & 5)
+            // Page 2
             listOf(
-                MenuPill("↶", "Undo") { listener?.onUndo() },
-                MenuPill("🌐", "Next language") {
+                MenuPill(R.drawable.ic_tb_undo, "Undo") { listener?.onUndo() },
+                MenuPill(R.drawable.ic_tb_globe, "Next language") {
                     val all = KeyboardLayoutId.entries
                     val next = all[(all.indexOf(activeLayout) + 1) % all.size]
                     listener?.onSwitchLayout(next)
                     listener?.onSelectPanel(ToolPanelType.NONE)
                 },
-                MenuPill("📋", "Clipboard", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.CLIPBOARD) },
-                MenuPill("✨", "Sticker", hasChevron = true) {
+                MenuPill(R.drawable.ic_tb_clipboard, "Clipboard", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.CLIPBOARD) },
+                MenuPill(R.drawable.ic_tb_sticker, "Sticker", hasChevron = true) {
                     selectedEmojiCategory = emojiCategories.lastIndex
                     listener?.onSelectPanel(ToolPanelType.EMOJI)
                 },
-                MenuPill("#", "Symbols", hasChevron = true) { listener?.onOpenSymbols() },
-                MenuPill("🎤", "Voice", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.VOICE) }
+                MenuPill(R.drawable.ic_tb_symbols, "Symbols", hasChevron = true) { listener?.onOpenSymbols() },
+                MenuPill(R.drawable.ic_tb_mic, "Voice", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.VOICE) }
             ),
-            // Page 3 (Image 3)
+            // Page 3
             listOf(
-                MenuPill("🎨", "Theme", hasChevron = true) { listener?.onOpenThemes() }
+                MenuPill(R.drawable.ic_tb_theme, "Theme", hasChevron = true) { listener?.onOpenThemes() }
             )
         )
 
@@ -258,11 +262,14 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 setOnClickListener { pill.onClick() }
             }
             val fg = if (pill.highlighted) palette.actionKeyText else palette.keyText
-            card.addView(TextView(context).apply {
-                text = pill.icon
-                setTextColor(fg)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                setPadding(0, 0, (10 * density).toInt(), 0)
+            val iconPx = (22 * density).toInt()
+            card.addView(ImageView(context).apply {
+                setImageResource(pill.iconRes)
+                setColorFilter(fg, PorterDuff.Mode.SRC_IN)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(iconPx, iconPx).apply {
+                    marginEnd = (12 * density).toInt()
+                }
             })
             card.addView(TextView(context).apply {
                 text = pill.label
@@ -324,17 +331,20 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         }
         footer.addView(dotsRow)
 
-        val editBtn = TextView(context).apply {
-            text = "✎"
-            gravity = Gravity.CENTER
-            setTextColor(palette.keyText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        val editBtn = FrameLayout(context).apply {
             layoutParams = LayoutParams((64 * density).toInt(), (34 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL)
             background = GradientDrawable().apply {
                 setColor(0x00000000)
                 cornerRadius = 17f * density
                 setStroke((1.5f * density).toInt(), palette.hintText)
             }
+            val iconPx = (19 * density).toInt()
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_tb_edit)
+                setColorFilter(palette.keyText, PorterDuff.Mode.SRC_IN)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LayoutParams(iconPx, iconPx, Gravity.CENTER)
+            })
             setOnClickListener { listener?.onOpenCustomize() }
         }
         footer.addView(editBtn)

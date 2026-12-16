@@ -1,6 +1,7 @@
 package com.nox.keyboard.ime
 
 import android.content.Context
+import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -10,8 +11,11 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.DrawableRes
+import com.nox.keyboard.R
 import com.nox.keyboard.data.NoxThemeCatalog
 import com.nox.keyboard.data.NoxThemePalette
 
@@ -25,11 +29,11 @@ enum class ToolPanelType {
 }
 
 /**
- * Clean 46dp top toolbar matching the 5-icon pill layout:
- * - Left: Four-square menu (⊞) -> turns into tinted circular ✕ when a panel is open
- * - Settings (⚙), Language / Translate (文A), Clipboard (📋) — each in its own pill touch target
- * - Right: Circular Microphone (🎤)
- * Automatically switches to ranked Bengali/English suggestions while typing.
+ * Clean 46dp top toolbar using crisp Material Rounded vector icons:
+ * - Left: Four-square menu (ic_tb_menu) -> turns into tinted circular ✕ (ic_tb_close) when open
+ * - Settings, Language/Translate, Clipboard — each in its own pill touch target
+ * - Right: Circular Microphone (ic_tb_mic)
+ * Switches automatically to ranked Bengali/English suggestions while typing.
  */
 class TopStripView(context: Context) : FrameLayout(context) {
 
@@ -112,7 +116,7 @@ class TopStripView(context: Context) : FrameLayout(context) {
         suggestionsRow.visibility = VISIBLE
         suggestionsRow.removeAllViews()
 
-        suggestionsRow.addView(makeCircularButton("⊞", highlighted = false, filled = true) {
+        suggestionsRow.addView(makeCircularIconButton(R.drawable.ic_tb_menu, highlighted = false, filled = true) {
             listener?.onTogglePanel(ToolPanelType.MENU)
         })
 
@@ -139,7 +143,7 @@ class TopStripView(context: Context) : FrameLayout(context) {
             suggestionsRow.addView(chip)
         }
 
-        suggestionsRow.addView(makeCircularButton("🎤", highlighted = false, filled = true) {
+        suggestionsRow.addView(makeCircularIconButton(R.drawable.ic_tb_mic, highlighted = false, filled = true) {
             listener?.onTogglePanel(ToolPanelType.VOICE)
         })
     }
@@ -149,10 +153,10 @@ class TopStripView(context: Context) : FrameLayout(context) {
 
         val panelOpen = activePanel != ToolPanelType.NONE
 
-        // 1. Left: Four-square menu (⊞) or tinted circular ✕ close button
+        // 1. Left: Four-square menu or tinted circular close button
         toolbarRow.addView(
-            makeCircularButton(
-                label = if (panelOpen) "✕" else "⊞",
+            makeCircularIconButton(
+                iconRes = if (panelOpen) R.drawable.ic_tb_close else R.drawable.ic_tb_menu,
                 highlighted = panelOpen,
                 filled = true
             ) {
@@ -161,21 +165,25 @@ class TopStripView(context: Context) : FrameLayout(context) {
             }
         )
 
-        // 2. Settings (⚙)
-        toolbarRow.addView(makePillAction("⚙", active = false) { listener?.onOpenSettings() })
+        // 2. Settings
+        toolbarRow.addView(makePillIconAction(R.drawable.ic_tb_settings, active = false) {
+            listener?.onOpenSettings()
+        })
 
-        // 3. Language / Translate (文A)
-        toolbarRow.addView(makePillAction("文A", active = false, textSp = 14.5f) { listener?.onQuickLanguageSwitch() })
+        // 3. Language / Translate
+        toolbarRow.addView(makePillIconAction(R.drawable.ic_tb_translate, active = false) {
+            listener?.onQuickLanguageSwitch()
+        })
 
-        // 4. Clipboard (📋)
-        toolbarRow.addView(makePillAction("📋", active = activePanel == ToolPanelType.CLIPBOARD) {
+        // 4. Clipboard
+        toolbarRow.addView(makePillIconAction(R.drawable.ic_tb_clipboard, active = activePanel == ToolPanelType.CLIPBOARD) {
             listener?.onTogglePanel(ToolPanelType.CLIPBOARD)
         })
 
-        // 5. Right: Circular Microphone (🎤)
+        // 5. Right: Circular Microphone
         toolbarRow.addView(
-            makeCircularButton(
-                label = "🎤",
+            makeCircularIconButton(
+                iconRes = R.drawable.ic_tb_mic,
                 highlighted = activePanel == ToolPanelType.VOICE,
                 filled = true
             ) {
@@ -184,18 +192,14 @@ class TopStripView(context: Context) : FrameLayout(context) {
         )
     }
 
-    private fun makePillAction(
-        label: String,
+    private fun makePillIconAction(
+        @DrawableRes iconRes: Int,
         active: Boolean,
-        textSp: Float = 18f,
         onClick: () -> Unit
-    ): TextView {
-        return TextView(context).apply {
-            text = label
-            gravity = Gravity.CENTER
-            setTextColor(if (active) palette.actionKeyText else palette.keyText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
-            typeface = if (label == "文A") Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    ): FrameLayout {
+        val tint = if (active) palette.actionKeyText else palette.keyText
+        val iconPx = (21 * density).toInt()
+        return FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, (36 * density).toInt(), 1f).apply {
                 marginStart = (5 * density).toInt()
                 marginEnd = (5 * density).toInt()
@@ -205,23 +209,26 @@ class TopStripView(context: Context) : FrameLayout(context) {
                 pressed = palette.keyPressedBg,
                 radiusDp = 18f
             )
+            addView(ImageView(context).apply {
+                setImageResource(iconRes)
+                setColorFilter(tint, PorterDuff.Mode.SRC_IN)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LayoutParams(iconPx, iconPx, Gravity.CENTER)
+            })
             setOnClickListener { onClick() }
         }
     }
 
-    private fun makeCircularButton(
-        label: String,
+    private fun makeCircularIconButton(
+        @DrawableRes iconRes: Int,
         highlighted: Boolean,
         filled: Boolean = false,
         onClick: () -> Unit
-    ): TextView {
+    ): FrameLayout {
         val sizePx = (36 * density).toInt()
-        return TextView(context).apply {
-            text = label
-            gravity = Gravity.CENTER
-            setTextColor(if (highlighted) palette.actionKeyText else palette.keyText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            typeface = Typeface.DEFAULT_BOLD
+        val iconPx = (20 * density).toInt()
+        val tint = if (highlighted) palette.actionKeyText else palette.keyText
+        return FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
             background = makePillStateBg(
                 normal = when {
@@ -232,6 +239,12 @@ class TopStripView(context: Context) : FrameLayout(context) {
                 pressed = palette.keyPressedBg,
                 radiusDp = 18f
             )
+            addView(ImageView(context).apply {
+                setImageResource(iconRes)
+                setColorFilter(tint, PorterDuff.Mode.SRC_IN)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LayoutParams(iconPx, iconPx, Gravity.CENTER)
+            })
             setOnClickListener { onClick() }
         }
     }

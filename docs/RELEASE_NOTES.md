@@ -1,20 +1,17 @@
-# Nox Keyboard — Release Notes (v1.0.5)
+# Nox Keyboard — Release Notes (v1.0.6)
 
 **Application:** Nox Keyboard  
 **Package Name:** `com.nox.keyboard`  
-**Version:** `1.0.5` (`versionCode = 10`)
+**Version:** `1.0.6` (`versionCode = 11`)
 
 ---
 
-## Fixed
-- **Smooth Horizontal Swipe on 3-Page Keyboard Menu (`ToolsPanelHost`):** Implemented `onInterceptTouchEvent` and `onTouchEvent` horizontal swipe detection so sliding left or right smoothly flips between Page 1, Page 2, and Page 3 (in addition to tapping the `• • •` pagination dots).
-- **Working Settings, Themes, Customize & Share Buttons From IME:** Added `android:launchMode="singleTop"` + `onNewIntent()` deep-linking in `MainActivity` and `requestHideSelf(0)` in `NoxInputMethodService` so tapping `⚙`, `Theme ›`, `✎`, or `Share Nox` immediately hides the keyboard and opens the exact target screen even when the Nox Keyboard app is already open.
-- **Instant Live Resize, One-Handed & Floating Modes:** Applied in-memory state updates with immediate `requestLayout()` + `invalidate()` so `Resize`, `One-handed`, and `Floating` visually apply on the first tap without delay.
-- **Instant Language Switch Feedback (`文A`):** Tapping `文A` closes any open tool panel, switches layout immediately, and displays a crisp status pill (`English`, `বাংলা (অভ্র ফোনেটিক)`, `প্রভাত`, `জাতীয়`).
+## Added
+- **18 Modern Material Rounded Vector Icons (`res/drawable/ic_tb_*.xml`):** Created crisp, theme-tinted Android Vector Drawables for every single keyboard toolbar and 3-page menu option (`ic_tb_menu`, `ic_tb_close`, `ic_tb_settings`, `ic_tb_translate`, `ic_tb_clipboard`, `ic_tb_mic`, `ic_tb_emoji`, `ic_tb_onehand`, `ic_tb_text_edit`, `ic_tb_share`, `ic_tb_resize`, `ic_tb_floating`, `ic_tb_undo`, `ic_tb_globe`, `ic_tb_sticker`, `ic_tb_symbols`, `ic_tb_theme`, `ic_tb_edit`).
 
 ## Updated
-- **Individual Pill-Shaped Toolbar & Panel Controls (`TopStripView`, `ToolsPanelHost`):** Styled every top-bar action and every tool panel option (Menu, Text Editing, Clipboard) as its own distinct pill button with press-state highlight (`StateListDrawable`) and haptic feedback.
-- **Version Metadata:** Incremented version to `1.0.5` (`versionCode = 10`).
+- **Modern Top Toolbar & 3-Page Pill Menu Icons (`TopStripView`, `ToolsPanelHost`):** Replaced all legacy Unicode symbols and flat system emojis (`⊞`, `⚙`, `📋`, `🎤`, etc.) with sharp, scalable Material Rounded `ImageView` vector icons tinted cleanly to match every active keyboard theme.
+- **Version Metadata:** Incremented version to `1.0.6` (`versionCode = 11`).
 
-## Added
-- **Status Pill Banner (`TopStripView.showStatusPill`):** Brief visual confirmation pill on the top strip when switching languages, resizing keyboard height, or toggling One-handed / Floating / Undo.
+## Fixed
+- **Crisp Four-Square & Gear Rendering Across All Android Fonts:** Eliminated font-dependent Unicode glyphs (like `⊞` rendering as `田`) by using native Android Vector Drawables.
