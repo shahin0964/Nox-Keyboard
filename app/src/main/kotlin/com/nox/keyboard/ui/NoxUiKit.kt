@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
@@ -183,30 +183,72 @@ fun NoxSubScreenScaffold(
 @Composable
 fun NoxBottomBar(
     activeTab: AppScreen,
-    onSelectTab: (AppScreen) -> Unit
+    onSelectTab: (AppScreen) -> Unit,
+    darkBackdrop: Boolean = false
 ) {
-    Surface(
-        color = Color.White,
-        shadowElevation = 12.dp,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier.fillMaxWidth()
+    val barShape = RoundedCornerShape(28.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (darkBackdrop) Color(0xFF070C24) else NoxPalette.PageBg)
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(top = 10.dp, bottom = 8.dp),
+                .height(68.dp)
+                .shadow(14.dp, barShape, ambientColor = Color(0x663B82F6), spotColor = Color(0x666D28D9))
+                .clip(barShape)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF09123B), Color(0xFF101F5C), Color(0xFF0A1442))
+                    )
+                )
+                .border(
+                    width = 1.2.dp,
+                    brush = Brush.horizontalGradient(
+                        listOf(Color(0x553B82F6), Color(0x88A855F7), Color(0x553B82F6))
+                    ),
+                    shape = barShape
+                ),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NoxBottomTab("Home", Icons.Rounded.Home, activeTab == AppScreen.HOME) { onSelectTab(AppScreen.HOME) }
-            NoxBottomTab("Themes", Icons.Rounded.Palette, activeTab == AppScreen.THEMES) { onSelectTab(AppScreen.THEMES) }
-            NoxBottomTab("Customize", Icons.Rounded.GridView, activeTab == AppScreen.SMART_TYPING || activeTab == AppScreen.LANGUAGES || activeTab == AppScreen.PREFERENCES) {
-                onSelectTab(AppScreen.SMART_TYPING)
-            }
-            NoxBottomTab("Settings", Icons.Rounded.Settings, activeTab == AppScreen.CLIPBOARD_PRIVACY) {
-                onSelectTab(AppScreen.CLIPBOARD_PRIVACY)
-            }
+            NoxBottomTab(
+                label = "Home",
+                icon = Icons.Rounded.Home,
+                selected = activeTab == AppScreen.HOME,
+                modifier = Modifier.weight(1f)
+            ) { onSelectTab(AppScreen.HOME) }
+
+            NoxBottomTab(
+                label = "Themes",
+                icon = Icons.Rounded.Palette,
+                selected = activeTab == AppScreen.THEMES,
+                modifier = Modifier.weight(1f)
+            ) { onSelectTab(AppScreen.THEMES) }
+
+            NoxBottomTab(
+                label = "Customize",
+                icon = Icons.Rounded.AutoFixHigh,
+                selected = activeTab == AppScreen.SMART_TYPING || activeTab == AppScreen.LANGUAGES || activeTab == AppScreen.PREFERENCES,
+                modifier = Modifier.weight(1f)
+            ) { onSelectTab(AppScreen.SMART_TYPING) }
+
+            NoxBottomTab(
+                label = "Fonts",
+                badgeText = "Aa",
+                selected = activeTab == AppScreen.FONTS,
+                modifier = Modifier.weight(1f)
+            ) { onSelectTab(AppScreen.FONTS) }
+
+            NoxBottomTab(
+                label = "Settings",
+                icon = Icons.Rounded.Settings,
+                selected = activeTab == AppScreen.CLIPBOARD_PRIVACY,
+                modifier = Modifier.weight(1f)
+            ) { onSelectTab(AppScreen.CLIPBOARD_PRIVACY) }
         }
     }
 }
@@ -214,40 +256,81 @@ fun NoxBottomBar(
 @Composable
 private fun NoxBottomTab(
     label: String,
-    icon: ImageVector,
+    icon: ImageVector? = null,
+    badgeText: String? = null,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val activeColor = NoxPalette.AccentPurple
-    val inactiveColor = Color(0xFF475569)
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    val activePillShape = RoundedCornerShape(22.dp)
+    val tint = if (selected) Color.White else Color(0xFFC7D2FE)
+
+    Box(
+        modifier = modifier
+            .height(68.dp)
+            .clip(activePillShape)
+            .then(
+                if (selected) {
+                    Modifier
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF4C1D95).copy(alpha = 0.85f), Color(0xFF6D28D9).copy(alpha = 0.92f), Color(0xFF3B0764).copy(alpha = 0.9f))
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(listOf(Color(0xAAE879F9), Color(0x5538BDF8))),
+                            shape = activePillShape
+                        )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (selected) activeColor else inactiveColor,
-            modifier = Modifier.size(23.dp)
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            color = if (selected) activeColor else inactiveColor,
-            fontSize = 11.5.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-        )
-        Spacer(Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .width(34.dp)
-                .height(3.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(if (selected) activeColor else Color.Transparent)
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = tint,
+                    modifier = Modifier.size(24.dp)
+                )
+            } else if (badgeText != null) {
+                Text(
+                    text = badgeText,
+                    color = tint,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = label,
+                color = tint,
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+
+        // Neon magenta bottom highlight bar on active tab (matching Image 2)
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .width(38.dp)
+                    .height(3.5.dp)
+                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                    .background(
+                        Brush.horizontalGradient(listOf(Color(0xFFE879F9), Color(0xFFF0ABFC), Color(0xFFE879F9)))
+                    )
+            )
+        }
     }
 }
 

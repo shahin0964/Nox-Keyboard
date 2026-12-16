@@ -536,47 +536,12 @@ fun SettingsHomeScreen(
             }
         }
 
-        // ==================== BOTTOM NAVIGATION BAR ====================
-        Surface(
-            color = Color.White,
-            shadowElevation = 12.dp,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(top = 10.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BottomNavItem(
-                    label = "Home",
-                    icon = Icons.Rounded.Home,
-                    selected = true,
-                    onClick = {}
-                )
-                BottomNavItem(
-                    label = "Themes",
-                    icon = Icons.Rounded.Palette,
-                    selected = false,
-                    onClick = { onNavigate(AppScreen.THEMES) }
-                )
-                BottomNavItem(
-                    label = "Customize",
-                    icon = Icons.Rounded.GridView,
-                    selected = false,
-                    onClick = { onNavigate(AppScreen.SMART_TYPING) }
-                )
-                BottomNavItem(
-                    label = "Settings",
-                    icon = Icons.Rounded.Settings,
-                    selected = false,
-                    onClick = { onNavigate(AppScreen.CLIPBOARD_PRIVACY) }
-                )
-            }
-        }
+        // ==================== FLOATING 5-TAB GLOWING BOTTOM NAVIGATION BAR ====================
+        NoxBottomBar(
+            activeTab = AppScreen.HOME,
+            onSelectTab = onNavigate,
+            darkBackdrop = false
+        )
     }
 
     if (showTestDialog) {

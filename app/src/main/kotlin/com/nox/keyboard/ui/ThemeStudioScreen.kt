@@ -6,47 +6,73 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BorderAll
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nox.keyboard.data.NoxPreferencesRepository
 import com.nox.keyboard.data.NoxSettings
 import com.nox.keyboard.data.NoxThemeCatalog
+import com.nox.keyboard.data.NoxThemePalette
 import com.nox.keyboard.engine.BengaliLayouts
 import com.nox.keyboard.ime.NoxCanvasKeyboardView
 import kotlinx.coroutines.launch
@@ -60,10 +86,21 @@ fun ThemeStudioScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val resolvedPalette = remember(settings) { NoxThemeCatalog.resolve(context, settings) }
 
-    val previewBitmap: Bitmap? = remember(settings.customPhotoUri, settings.themeId) {
-        if (settings.themeId != "custom" || settings.customPhotoUri.isBlank()) null
+    var selectedSubTab by remember { mutableIntStateOf(0) } // 0=Themes, 1=Colors, 2=Fonts, 3=Key Style
+    var pendingThemeId by remember(settings.themeId) { mutableStateOf(settings.themeId) }
+    var showAllThemes by remember { mutableStateOf(false) }
+    var appliedNotice by remember { mutableStateOf(false) }
+
+    val previewSettings = remember(settings, pendingThemeId) {
+        settings.copy(themeId = pendingThemeId)
+    }
+    val previewPalette = remember(previewSettings) {
+        NoxThemeCatalog.resolve(context, previewSettings)
+    }
+
+    val previewBitmap: Bitmap? = remember(settings.customPhotoUri, pendingThemeId) {
+        if (pendingThemeId != "custom" || settings.customPhotoUri.isBlank()) null
         else runCatching {
             context.contentResolver.openInputStream(Uri.parse(settings.customPhotoUri))?.use {
                 BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 })
@@ -76,6 +113,7 @@ fun ThemeStudioScreen(
             runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
+            pendingThemeId = "custom"
             scope.launch {
                 prefsRepo.updateString(NoxPreferencesRepository.Keys.CUSTOM_PHOTO_URI, uri.toString())
                 prefsRepo.updateString(NoxPreferencesRepository.Keys.THEME_ID, "custom")
@@ -83,181 +121,580 @@ fun ThemeStudioScreen(
         }
     }
 
-    data class PresetChoice(val id: String, val label: String, val swatch: Color, val cardGrad: List<Color>)
-    val presetChoices = listOf(
-        PresetChoice("system", "System Auto", Color(0xFF6366F1), NoxPalette.Lavender),
-        PresetChoice("material_you", "Material You", Color(0xFF0D9488), NoxPalette.Mint),
-        PresetChoice("light", "Classic Light", Color(0xFFCBD5E1), NoxPalette.Sky),
-        PresetChoice("dark", "Ridmik Dark", Color(0xFF1B1E23), NoxPalette.Peach),
-        PresetChoice("amoled", "AMOLED Black", Color(0xFF000000), NoxPalette.Lavender),
-        PresetChoice("nox_teal", "Nox Teal", Color(0xFF14B8A6), NoxPalette.Mint),
-        PresetChoice("ocean", "Ocean Blue", Color(0xFF1D4ED8), NoxPalette.Sky),
-        PresetChoice("custom", "Custom", Color(settings.customAccentColor), NoxPalette.Rose)
+    data class VisualThemeCard(
+        val id: String,
+        val name: String,
+        val dotColor: Color,
+        val palette: NoxThemePalette
     )
 
-    NoxSubScreenScaffold(
-        title = "Theme Studio",
-        subtitle = "Beautiful themes for every mood",
-        headerIcon = Icons.Rounded.Palette,
-        onBack = onBack,
-        activeTab = AppScreen.THEMES,
-        onSelectTab = onNavigate
-    ) {
-        NoxSectionTitle("Live Keyboard Preview", Icons.Rounded.Visibility)
+    val primaryCards = listOf(
+        VisualThemeCard("midnight", "Midnight", Color(0xFFA855F7), NoxThemeCatalog.midnight),
+        VisualThemeCard("ocean", "Ocean", Color(0xFF38BDF8), NoxThemeCatalog.oceanBlue),
+        VisualThemeCard("lavender", "Lavender", Color(0xFFC084FC), NoxThemeCatalog.lavender),
+        VisualThemeCard("forest", "Forest", Color(0xFF22C55E), NoxThemeCatalog.forest)
+    )
+    val extraCards = listOf(
+        VisualThemeCard("dark", "Ridmik Dark", Color(0xFF94A3B8), NoxThemeCatalog.classicDark),
+        VisualThemeCard("light", "Classic Light", Color(0xFFE2E8F0), NoxThemeCatalog.classicLight),
+        VisualThemeCard("amoled", "AMOLED", Color(0xFF64748B), NoxThemeCatalog.amoledBlack),
+        VisualThemeCard("nox_teal", "Nox Teal", Color(0xFF2DD4BF), NoxThemeCatalog.noxTeal)
+    )
+    val visibleCards = if (showAllThemes) primaryCards + extraCards else primaryCards
 
-        // Glowing Indigo Frame around Live Mini Canvas Keyboard
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(8.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x444F46E5), spotColor = Color(0x444F46E5))
-                .clip(RoundedCornerShape(22.dp))
-                .background(NoxPalette.HeaderGradient)
-                .padding(8.dp)
-        ) {
-            val previewRows = remember(settings.activeLayout, settings.numberRow) {
-                BengaliLayouts.buildRows(
-                    layoutId = settings.activeLayout,
-                    shifted = false,
-                    symbolPage = 0,
-                    showNumberRow = settings.numberRow,
-                    actionLabel = "↵"
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF0A144A), Color(0xFF0A1138), Color(0xFF070C24))
                 )
-            }
-            AndroidView(
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // ==================== TOP GLASS HERO BANNER ====================
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp)),
-                factory = { ctx -> NoxCanvasKeyboardView(ctx) },
-                update = { view ->
-                    view.updateState(
-                        newRows = previewRows,
-                        newPalette = resolvedPalette,
-                        newSettings = settings.copy(heightScalePercent = 76),
-                        isCapsLocked = false,
-                        backgroundBitmap = previewBitmap
-                    )
-                }
-            )
-        }
-
-        // Key Borders Pill Toggle
-        NoxPillToggleCard(
-            title = "Key Borders",
-            subtitle = "Elevated pill/rounded keycap borders",
-            checked = settings.keyBorders,
-            gradientColors = NoxPalette.Lavender,
-            badgeColor = Color(0xFFDAB6FC),
-            iconTint = Color(0xFF7E22CE),
-            icon = Icons.Rounded.BorderAll,
-            onCheckedChange = { scope.launch { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.KEY_BORDERS, it) } }
-        )
-
-        NoxSectionTitle("Theme Presets", Icons.Rounded.AutoAwesome, Color(0xFF7C3AED))
-
-        presetChoices.chunked(2).forEach { pair ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { item ->
-                    val selected = settings.themeId == item.id
-                    val pillShape = RoundedCornerShape(24.dp)
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .shadow(3.dp, pillShape, ambientColor = Color(0x18000000), spotColor = Color(0x18000000))
-                            .clip(pillShape)
-                            .background(Brush.linearGradient(item.cardGrad))
-                            .then(
-                                if (selected) Modifier.border(2.dp, NoxPalette.AccentPurple, pillShape)
-                                else Modifier
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFF1A36A8).copy(alpha = 0.85f),
+                                Color(0xFF29217C).copy(alpha = 0.9f),
+                                Color(0xFF0D236B).copy(alpha = 0.92f)
                             )
-                            .clickable { scope.launch { prefsRepo.updateString(NoxPreferencesRepository.Keys.THEME_ID, item.id) } }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(item.swatch)
-                                .border(2.dp, Color.White, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (selected) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            }
-                        }
+                        )
+                    )
+                    .border(
+                        width = 1.2.dp,
+                        brush = Brush.linearGradient(
+                            listOf(Color(0x8838BDF8), Color(0x55C084FC), Color(0x4438BDF8))
+                        ),
+                        shape = RoundedCornerShape(26.dp)
+                    )
+                    .padding(horizontal = 16.dp, vertical = 18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Colorful 3D-style Palette Graphic on left
+                    ColorfulPaletteGraphic(modifier = Modifier.size(56.dp))
+
+                    Spacer(Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = item.label,
-                            color = NoxPalette.TextDark,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            text = buildAnnotatedString {
+                                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+                                    append("Custom")
+                                }
+                                withStyle(SpanStyle(color = Color(0xFF22D3EE), fontWeight = FontWeight.ExtraBold)) {
+                                    append("ize\n")
+                                }
+                                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+                                    append("Your ")
+                                }
+                                withStyle(SpanStyle(color = Color(0xFFE879F9), fontWeight = FontWeight.ExtraBold)) {
+                                    append("Keyboard")
+                                }
+                            },
+                            fontSize = 22.sp,
+                            lineHeight = 27.sp
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Make it yours with amazing\nstyle and options",
+                            color = Color(0xFFC7D2FE),
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    // Glowing Magic Wand icon on right
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(listOf(Color(0x5538BDF8), Color.Transparent))
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoFixHigh,
+                            contentDescription = null,
+                            tint = Color(0xFF67E8F9),
+                            modifier = Modifier.size(34.dp)
                         )
                     }
                 }
             }
-        }
 
-        NoxSectionTitle("Custom Color & Photo", Icons.Rounded.Image, Color(0xFF2563EB))
+            // ==================== 4 HORIZONTAL PILL FILTER TABS ====================
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DarkFilterPill("Themes", icon = Icons.Rounded.Palette, selected = selectedSubTab == 0) { selectedSubTab = 0 }
+                DarkFilterPill("Colors", icon = Icons.Rounded.WaterDrop, selected = selectedSubTab == 1) { selectedSubTab = 1 }
+                DarkFilterPill("Fonts", badgeText = "Aa", selected = selectedSubTab == 2) { selectedSubTab = 2 }
+                DarkFilterPill("Key Style", icon = Icons.Rounded.GridView, selected = selectedSubTab == 3) { selectedSubTab = 3 }
+            }
 
-        NoxPastelCard(gradientColors = NoxPalette.Sky) {
-            Text("Accent Color", color = NoxPalette.TextDark, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            val accents = listOf(0xFF0D9488, 0xFF6D28D9, 0xFF2563EB, 0xFFE11D48, 0xFFEA580C, 0xFF16A34A)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                accents.forEach { hex ->
-                    val c = hex.toInt()
-                    val active = settings.themeId == "custom" && settings.customAccentColor == c
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color(c))
-                            .border(if (active) 3.dp else 2.dp, Color.White, CircleShape)
-                            .clickable {
-                                scope.launch {
-                                    prefsRepo.updateInt(NoxPreferencesRepository.Keys.CUSTOM_ACCENT_COLOR, c)
-                                    prefsRepo.updateString(NoxPreferencesRepository.Keys.THEME_ID, "custom")
-                                }
-                            },
-                        contentAlignment = Alignment.Center
+            // ==================== SUB-TAB CONTENT ====================
+            when (selectedSubTab) {
+                0 -> {
+                    // Choose Theme Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (active) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFFFACC15), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Choose Theme", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showAllThemes = !showAllThemes }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(if (showAllThemes) "Show Less" else "See All", color = Color(0xFF38BDF8), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
                         }
+                    }
+
+                    // 2x2 Visual Mini-Keyboard Theme Cards
+                    visibleCards.chunked(2).forEach { pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pair.forEach { card ->
+                                val selected = pendingThemeId == card.id
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    MiniKeyboardThemeTile(
+                                        palette = card.palette,
+                                        selected = selected,
+                                        onClick = {
+                                            pendingThemeId = card.id
+                                            appliedNotice = false
+                                        }
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(11.dp)
+                                                .clip(CircleShape)
+                                                .background(card.dotColor)
+                                                .border(1.5.dp, Color.White, CircleShape)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(card.name, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    // Colors & Photo sub-tab
+                    DarkGlassCard {
+                        Text("Custom Accent Color", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(10.dp))
+                        val accents = listOf(0xFF0EA5E9, 0xFFA855F7, 0xFF14B8A6, 0xFFEC4899, 0xFFF59E0B, 0xFF22C55E)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            accents.forEach { hex ->
+                                val c = hex.toInt()
+                                val active = pendingThemeId == "custom" && settings.customAccentColor == c
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(c))
+                                        .border(if (active) 3.dp else 1.5.dp, Color.White, CircleShape)
+                                        .clickable {
+                                            pendingThemeId = "custom"
+                                            scope.launch {
+                                                prefsRepo.updateInt(NoxPreferencesRepository.Keys.CUSTOM_ACCENT_COLOR, c)
+                                                prefsRepo.updateString(NoxPreferencesRepository.Keys.THEME_ID, "custom")
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (active) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            NoxGradientPillButton(
+                                text = "Choose Gallery Photo",
+                                onClick = { photoPicker.launch(arrayOf("image/*")) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (settings.customPhotoUri.isNotBlank()) {
+                                DarkFilterPill("Clear", selected = false) {
+                                    scope.launch { prefsRepo.updateString(NoxPreferencesRepository.Keys.CUSTOM_PHOTO_URI, "") }
+                                }
+                            }
+                        }
+                        if (settings.customPhotoUri.isNotBlank()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text("Photo Brightness: ${settings.customPhotoAlpha}%", color = Color(0xFFC7D2FE), fontSize = 13.sp)
+                            Slider(
+                                value = settings.customPhotoAlpha.toFloat(),
+                                onValueChange = { v ->
+                                    scope.launch { prefsRepo.updateInt(NoxPreferencesRepository.Keys.CUSTOM_PHOTO_ALPHA, v.toInt()) }
+                                },
+                                valueRange = 15f..100f,
+                                colors = SliderDefaults.colors(thumbColor = Color(0xFF38BDF8), activeTrackColor = Color(0xFFA855F7))
+                            )
+                        }
+                    }
+                }
+
+                2 -> {
+                    // Inline Fonts sub-tab
+                    val fontChoices = listOf(
+                        Triple("default", "Classic Sans", FontFamily.SansSerif),
+                        Triple("bold", "Bold Clean", FontFamily.SansSerif),
+                        Triple("serif", "Elegant Serif", FontFamily.Serif),
+                        Triple("monospace", "Tech Mono", FontFamily.Monospace),
+                        Triple("italic", "Stylish Italic", FontFamily.Serif)
+                    )
+                    DarkGlassCard {
+                        Text("Keycap Font Style", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            fontChoices.forEach { (id, label, fam) ->
+                                val selected = settings.fontStyle == id
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(if (selected) Color(0xFF4C1D95).copy(alpha = 0.7f) else Color(0xFF141D4B))
+                                        .border(1.dp, if (selected) Color(0xFF38BDF8) else Color(0x3360A5FA), RoundedCornerShape(16.dp))
+                                        .clickable { scope.launch { prefsRepo.updateString(NoxPreferencesRepository.Keys.FONT_STYLE, id) } }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "$label  •  Aa ক খ গ",
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontFamily = fam,
+                                        fontWeight = if (id == "bold") FontWeight.Bold else FontWeight.Medium,
+                                        fontStyle = if (id == "italic") FontStyle.Italic else FontStyle.Normal,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                3 -> {
+                    // Key Style sub-tab
+                    DarkGlassCard {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Key Borders", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text("Show rounded keycap borders", color = Color(0xFFC7D2FE), fontSize = 12.sp)
+                            }
+                            Switch(
+                                checked = settings.keyBorders,
+                                onCheckedChange = { scope.launch { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.KEY_BORDERS, it) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF9333EA))
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Number Row", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text("Always show 1–0 / ১–০ row", color = Color(0xFFC7D2FE), fontSize = 12.sp)
+                            }
+                            Switch(
+                                checked = settings.numberRow,
+                                onCheckedChange = { scope.launch { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.NUMBER_ROW, it) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF9333EA))
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("Keyboard Height: ${settings.heightScalePercent}%", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Slider(
+                            value = settings.heightScalePercent.toFloat(),
+                            onValueChange = { v -> scope.launch { prefsRepo.updateInt(NoxPreferencesRepository.Keys.HEIGHT_SCALE, v.toInt()) } },
+                            valueRange = 85f..130f,
+                            steps = 8,
+                            colors = SliderDefaults.colors(thumbColor = Color(0xFF38BDF8), activeTrackColor = Color(0xFFA855F7))
+                        )
                     }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                NoxGradientPillButton(
-                    text = "Choose Photo Background",
-                    onClick = { photoPicker.launch(arrayOf("image/*")) },
-                    modifier = Modifier.weight(1f)
+            // ==================== LIVE KEY PREVIEW CARD ====================
+            DarkGlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Key Preview", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = settings.keyPopup,
+                        onCheckedChange = { scope.launch { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.KEY_POPUP, it) } },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFF9333EA),
+                            uncheckedThumbColor = Color.White,
+                            uncheckedTrackColor = Color(0xFF334155)
+                        )
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                val previewRows = remember(settings.activeLayout, settings.numberRow) {
+                    BengaliLayouts.buildRows(
+                        layoutId = settings.activeLayout,
+                        shifted = false,
+                        symbolPage = 0,
+                        showNumberRow = settings.numberRow,
+                        actionLabel = "↵"
+                    )
+                }
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp)),
+                    factory = { ctx -> NoxCanvasKeyboardView(ctx) },
+                    update = { view ->
+                        view.updateState(
+                            newRows = previewRows,
+                            newPalette = previewPalette,
+                            newSettings = previewSettings.copy(heightScalePercent = 76),
+                            isCapsLocked = false,
+                            backgroundBitmap = previewBitmap
+                        )
+                    }
                 )
-                if (settings.customPhotoUri.isNotBlank()) {
-                    NoxPillChip(
-                        label = "Clear",
-                        selected = false,
-                        onClick = { scope.launch { prefsRepo.updateString(NoxPreferencesRepository.Keys.CUSTOM_PHOTO_URI, "") } }
+            }
+
+            // ==================== FULL-WIDTH GLOWING APPLY THEME BUTTON ====================
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .shadow(12.dp, RoundedCornerShape(28.dp), ambientColor = Color(0x88D946EF), spotColor = Color(0x8806B6D4))
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFFD946EF), Color(0xFF6366F1), Color(0xFF06B6D4))
+                        )
+                    )
+                    .clickable {
+                        scope.launch {
+                            prefsRepo.updateString(NoxPreferencesRepository.Keys.THEME_ID, pendingThemeId)
+                        }
+                        appliedNotice = true
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (appliedNotice) "Theme Applied!" else "Apply Theme",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            if (settings.customPhotoUri.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
-                Text("Photo Brightness: ${settings.customPhotoAlpha}%", color = NoxPalette.TextDark, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Slider(
-                    value = settings.customPhotoAlpha.toFloat(),
-                    onValueChange = { v ->
-                        scope.launch { prefsRepo.updateInt(NoxPreferencesRepository.Keys.CUSTOM_PHOTO_ALPHA, v.toInt()) }
-                    },
-                    valueRange = 15f..100f,
-                    colors = SliderDefaults.colors(thumbColor = NoxPalette.AccentPurple, activeTrackColor = NoxPalette.AccentPurple)
-                )
+            Spacer(Modifier.height(2.dp))
+        }
+
+        // ==================== FLOATING 5-TAB GLOWING GLASS BOTTOM BAR ====================
+        NoxBottomBar(
+            activeTab = AppScreen.THEMES,
+            onSelectTab = onNavigate,
+            darkBackdrop = true
+        )
+    }
+}
+
+@Composable
+private fun DarkFilterPill(
+    label: String,
+    icon: ImageVector? = null,
+    badgeText: String? = null,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) Brush.horizontalGradient(listOf(Color(0xFFD946EF), Color(0xFF7C3AED), Color(0xFF4F46E5)))
+                else Brush.horizontalGradient(listOf(Color(0xFF162052), Color(0xFF131B45)))
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) Color(0xAAFFFFFF) else Color(0x4460A5FA),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        } else if (badgeText != null) {
+            Text(badgeText, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun MiniKeyboardThemeTile(
+    palette: NoxThemePalette,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(if (selected) 10.dp else 4.dp, shape, ambientColor = Color(0xFF38BDF8), spotColor = Color(0xFF6366F1))
+            .clip(shape)
+            .background(Color(palette.keyboardBg))
+            .border(
+                width = if (selected) 2.2.dp else 1.dp,
+                brush = if (selected) Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFFA855F7), Color(0xFF38BDF8)))
+                else Brush.linearGradient(listOf(Color(0x55FFFFFF), Color(0x22FFFFFF))),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(6.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            MiniThemeKeyRow(listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"), palette)
+            MiniThemeKeyRow(listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"), palette, sidePad = 6)
+            MiniThemeKeyRow(listOf("⬆", "Z", "X", "C", "V", "B", "N", "M", "⌫"), palette)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                MiniThemeKey("?123", Modifier.weight(1.4f), Color(palette.functionalKeyBg), Color(palette.keyText))
+                MiniThemeKey("English", Modifier.weight(3.2f), Color(palette.keyBg), Color(palette.keyText))
+                MiniThemeKey("↵", Modifier.weight(1.4f), Color(palette.actionKeyBg), Color(palette.actionKeyText))
             }
         }
-        Spacer(Modifier.height(6.dp))
+
+        // Top-right blue checkmark badge when selected (matching Image 1)
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0EA5E9))
+                    .border(1.5.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniThemeKeyRow(keys: List<String>, palette: NoxThemePalette, sidePad: Int = 0) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = sidePad.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        keys.forEach { k ->
+            val isFunc = k == "⬆" || k == "⌫"
+            MiniThemeKey(
+                label = k,
+                modifier = Modifier.weight(1f),
+                bg = Color(if (isFunc) palette.functionalKeyBg else palette.keyBg),
+                fg = Color(palette.keyText)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniThemeKey(label: String, modifier: Modifier, bg: Color, fg: Color) {
+    Box(
+        modifier = modifier
+            .height(17.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = fg, fontSize = 7.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun DarkGlassCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF142466).copy(alpha = 0.85f), Color(0xFF10194A).copy(alpha = 0.92f))
+                )
+            )
+            .border(1.dp, Color(0x5560A5FA), shape)
+            .padding(14.dp)
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+private fun ColorfulPaletteGraphic(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        // Soft coral-lavender palette body
+        drawCircle(
+            brush = Brush.linearGradient(listOf(Color(0xFFFBCFE8), Color(0xFFFDBA74), Color(0xFFF472B6))),
+            radius = w * 0.45f,
+            center = Offset(w * 0.5f, h * 0.5f)
+        )
+        // Paint dots (blue, purple, red, green)
+        drawCircle(Color(0xFF3B82F6), radius = w * 0.09f, center = Offset(w * 0.34f, h * 0.34f))
+        drawCircle(Color(0xFF8B5CF6), radius = w * 0.09f, center = Offset(w * 0.56f, h * 0.28f))
+        drawCircle(Color(0xFFEF4444), radius = w * 0.09f, center = Offset(w * 0.72f, h * 0.44f))
+        drawCircle(Color(0xFF22C55E), radius = w * 0.08f, center = Offset(w * 0.28f, h * 0.55f))
+        // Thumb hole
+        drawCircle(Color(0xFF1E296B), radius = w * 0.11f, center = Offset(w * 0.58f, h * 0.68f))
     }
 }

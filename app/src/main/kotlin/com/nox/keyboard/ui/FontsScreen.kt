@@ -65,7 +65,7 @@ fun FontsScreen(
         subtitle = "Choose stylish fonts for your keys",
         headerIcon = Icons.Rounded.FontDownload,
         onBack = onBack,
-        activeTab = AppScreen.HOME,
+        activeTab = AppScreen.FONTS,
         onSelectTab = onNavigate
     ) {
         options.forEach { opt ->

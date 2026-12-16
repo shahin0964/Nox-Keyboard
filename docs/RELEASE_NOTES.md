@@ -1,17 +1,19 @@
-# Nox Keyboard — Release Notes (v1.0.2)
+# Nox Keyboard — Release Notes (v1.0.3)
 
 **Application:** Nox Keyboard  
 **Package Name:** `com.nox.keyboard`  
-**Version:** `1.0.2` (`versionCode = 7`)
+**Version:** `1.0.3` (`versionCode = 8`)
 
 ---
 
 ## Added
-- **Unified Pill & Pastel UI Design Kit (`NoxUiKit.kt`):** Introduced shared `NoxSubScreenScaffold`, `NoxPastelCard`, `NoxPillToggleCard`, `NoxPillChip`, `NoxGradientPillButton`, and persistent 4-tab `NoxBottomBar` so every screen across the app shares the exact same vibrant pastel-and-glowing-indigo visual language as the Home screen.
+- **3 New Real Keyboard Themes (`Midnight`, `Lavender`, `Forest`):** Added matching native IME palettes in `NoxThemePalette.kt` alongside `Ocean`, `Ridmik Dark`, `Classic Light`, `AMOLED`, `Nox Teal`, `Material You`, and `Custom`.
+- **Visual Mini-Keyboard Theme Preview Grid:** Each theme card inside Theme Studio now renders a real mini QWERTY keyboard preview in its exact palette with a glowing cyan-purple selection border and blue checkmark badge.
 
 ## Updated
-- **All Option Screens Redesigned:** Upgraded `ThemeStudioScreen`, `FontsScreen`, `LanguagesScreen`, `PreferencesScreen`, `SmartTypingScreen`, and `ClipboardPrivacyScreen` with curved midnight-blue/purple glowing headers, pill-shaped pastel toggle cards (lavender, sky-blue, mint, peach, rose), pill selection chips, circular icon badges, and glowing indigo-purple info banners.
-- **Version Metadata:** Incremented version to `1.0.2` (`versionCode = 7`).
+- **Dark Glowing Theme Studio Redesign (`ThemeStudioScreen`):** Rebuilt Theme Studio to match the uploaded reference—deep midnight-indigo canvas, `Customize Your Keyboard` glass hero card with 3D palette & magic wand graphics, 4 horizontal pill filter tabs (`Themes`, `Colors`, `Fonts`, `Key Style`), `Choose Theme` 2×2 visual grid with `See All`, live `Key Preview` card with purple toggle switch, and full-width magenta-indigo-cyan **`✓ Apply Theme`** pill button.
+- **Floating 5-Tab Glowing Glass Bottom Navigation Bar (`NoxBottomBar`):** Upgraded the bottom navigation bar across the entire app to a floating dark-navy translucent pill dock with glowing blue/violet rim and 5 tabs (`Home`, `Themes`, `Customize`, `Fonts`, `Settings`) featuring a glowing purple active pillar and neon magenta bottom highlight bar.
+- **Version Metadata:** Incremented version to `1.0.3` (`versionCode = 8`).
 
 ## Fixed
-- **Seamless Bottom-Tab Navigation:** Connected the 4-tab bottom dock (`Home`, `Themes`, `Customize`, `Settings`) across all primary screens so switching sections never loses the navigation bar.
+- **Direct Fonts Tab Access:** Added dedicated `Aa Fonts` tab in the 5-tab floating navigation bar for one-tap access from any screen.

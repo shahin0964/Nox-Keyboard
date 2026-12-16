@@ -105,29 +105,89 @@ object NoxThemeCatalog {
 
     val oceanBlue = NoxThemePalette(
         id = "ocean",
-        name = "Ocean Blue",
-        keyboardBg = 0xFFE6EEF7.toInt(),
-        topBarBg = 0xFFDCE7F4.toInt(),
-        keyBg = 0xFFFAFCFF.toInt(),
-        keyPressedBg = 0xFFC5D8EE.toInt(),
-        functionalKeyBg = 0xFFCEDDF0.toInt(),
+        name = "Ocean",
+        keyboardBg = 0xFFDCEBFF.toInt(),
+        topBarBg = 0xFFD0E3FC.toInt(),
+        keyBg = 0xFFF4F9FF.toInt(),
+        keyPressedBg = 0xFFBCD8FA.toInt(),
+        functionalKeyBg = 0xFFC5DCFA.toInt(),
         actionKeyBg = 0xFF1D4ED8.toInt(),
         actionKeyText = 0xFFFFFFFF.toInt(),
         keyText = 0xFF0F172A.toInt(),
-        hintText = 0xFF5B7190.toInt(),
-        dividerColor = 0xFFBFD2E9.toInt(),
+        hintText = 0xFF4B6488.toInt(),
+        dividerColor = 0xFFB0CCF0.toInt(),
         popupBg = 0xFFFFFFFF.toInt(),
         popupText = 0xFF0F172A.toInt(),
-        suggestionPrimaryBg = 0xFFD0E0F5.toInt(),
+        suggestionPrimaryBg = 0xFFC7DEFA.toInt(),
         isDark = false
     )
 
+    val midnight = NoxThemePalette(
+        id = "midnight",
+        name = "Midnight",
+        keyboardBg = 0xFF0A102E.toInt(),
+        topBarBg = 0xFF080D26.toInt(),
+        keyBg = 0xFF1B244D.toInt(),
+        keyPressedBg = 0xFF2E3B78.toInt(),
+        functionalKeyBg = 0xFF141B3D.toInt(),
+        actionKeyBg = 0xFF0EA5E9.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFFF8FAFC.toInt(),
+        hintText = 0xFF93A8E8.toInt(),
+        dividerColor = 0xFF2A366E.toInt(),
+        popupBg = 0xFF28346B.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF1E2D63.toInt(),
+        isDark = true
+    )
+
+    val lavender = NoxThemePalette(
+        id = "lavender",
+        name = "Lavender",
+        keyboardBg = 0xFFEAD4FF.toInt(),
+        topBarBg = 0xFFE2C6FF.toInt(),
+        keyBg = 0xFFF7ECFF.toInt(),
+        keyPressedBg = 0xFFD8B4FE.toInt(),
+        functionalKeyBg = 0xFFDDC0FC.toInt(),
+        actionKeyBg = 0xFF3B82F6.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFF1E1038.toInt(),
+        hintText = 0xFF6B4E9B.toInt(),
+        dividerColor = 0xFFCEAAFA.toInt(),
+        popupBg = 0xFFFFFFFF.toInt(),
+        popupText = 0xFF1E1038.toInt(),
+        suggestionPrimaryBg = 0xFFD9B8FE.toInt(),
+        isDark = false
+    )
+
+    val forest = NoxThemePalette(
+        id = "forest",
+        name = "Forest",
+        keyboardBg = 0xFF061E14.toInt(),
+        topBarBg = 0xFF04170F.toInt(),
+        keyBg = 0xFF103524.toInt(),
+        keyPressedBg = 0xFF1A5238.toInt(),
+        functionalKeyBg = 0xFF0B2A1C.toInt(),
+        actionKeyBg = 0xFF10B981.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFFECFDF5.toInt(),
+        hintText = 0xFF6EE7B7.toInt(),
+        dividerColor = 0xFF14452E.toInt(),
+        popupBg = 0xFF164730.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF123F2B.toInt(),
+        isDark = true
+    )
+
     val presets: List<NoxThemePalette> = listOf(
+        midnight,
+        oceanBlue,
+        lavender,
+        forest,
         classicLight,
         classicDark,
         amoledBlack,
-        noxTeal,
-        oceanBlue
+        noxTeal
     )
 
     fun resolve(context: Context, settings: NoxSettings): NoxThemePalette {
@@ -135,6 +195,9 @@ object NoxThemeCatalog {
             Configuration.UI_MODE_NIGHT_YES
 
         val base = when (settings.themeId) {
+            "midnight" -> midnight
+            "lavender" -> lavender
+            "forest" -> forest
             "light" -> classicLight
             "dark" -> classicDark
             "amoled" -> amoledBlack
@@ -142,7 +205,7 @@ object NoxThemeCatalog {
             "ocean" -> oceanBlue
             "material_you" -> resolveDynamic(context, isNight)
             "custom" -> buildCustom(settings)
-            else -> if (isNight) classicDark else classicLight
+            else -> if (isNight) midnight else classicLight
         }
         return base.copy(keyBorders = settings.keyBorders)
     }
