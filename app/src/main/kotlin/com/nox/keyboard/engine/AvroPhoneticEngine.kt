@@ -315,8 +315,9 @@ object AvroPhoneticEngine {
                 prev = PrevType.OTHER
                 continue
             }
-            banglaDigits[input[i]]?.let { d ->
-                sb.append(d)
+            val bnDigit = banglaDigits[input[i]]
+            if (bnDigit != null) {
+                sb.append(bnDigit)
                 i += 1
                 prev = PrevType.OTHER
                 continue
