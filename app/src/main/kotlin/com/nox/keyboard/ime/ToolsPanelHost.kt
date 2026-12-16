@@ -12,6 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -140,31 +141,69 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
 
     private val emojiCategories = listOf(
         "😀" to listOf(
-            "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "😉", "😊", "😇",
-            "🥰", "😍", "🤩", "😘", "😗", "😚", "😋", "😛", "😜", "🤪", "😝", "🤗",
-            "🤭", "🤫", "🤔", "🫡", "🤐", "😐", "😑", "😶", "😏", "😒", "🙄", "😬",
-            "😌", "😔", "😪", "😴", "😷", "🤒", "🤕", "🤢", "🤮", "🥵", "🥶", "😵",
-            "🤯", "🤠", "🥳", "😎", "🤓", "😕", "😟", "😮", "😲", "😳", "🥺", "😢",
-            "😭", "😤", "😠", "😡", "🤬", "😈", "💀", "🤡", "👻", "👽"
+            "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊",
+            "😇", "🥰", "😍", "🤩", "😘", "😗", "😚", "😙", "🥲", "😋", "😛", "😜",
+            "🤪", "😝", "🤑", "🤗", "🤭", "🫢", "🤫", "🤔", "🫡", "🤐", "🤨", "😐",
+            "😑", "😶", "🫥", "😏", "😒", "🙄", "😬", "😮‍💨", "🤥", "😌", "😔", "😪",
+            "🤤", "😴", "😷", "🤒", "🤕", "🤢", "🤮", "🤧", "🥵", "🥶", "🥴", "😵",
+            "🤯", "🤠", "🥳", "🥸", "😎", "🤓", "🧐", "😕", "🫤", "😟", "🙁", "😮",
+            "😯", "😲", "😳", "🥺", "🥹", "😦", "😧", "😨", "😰", "😥", "😢", "😭",
+            "😱", "😖", "😣", "😞", "😓", "😩", "😫", "🥱", "😤", "😡", "😠", "🤬",
+            "😈", "👿", "💀", "☠️", "💩", "🤡", "👹", "👻", "👽", "🤖"
         ),
         "👋" to listOf(
-            "👋", "🤚", "🖐️", "✋", "👌", "🤌", "🤏", "✌️", "🤞", "🤟", "🤘", "🤙",
-            "👈", "👉", "👆", "👇", "☝️", "👍", "👎", "✊", "👊", "🤛", "🤜", "👏",
-            "🙌", "🫶", "👐", "🤲", "🤝", "🙏", "💪", "✍️", "💅", "🤳"
+            "👋", "🤚", "🖐️", "✋", "🖖", "🫱", "🫲", "🫳", "🫴", "👌", "🤌", "🤏",
+            "✌️", "🤞", "🫰", "🤟", "🤘", "🤙", "👈", "👉", "👆", "🖕", "👇", "☝️",
+            "🫵", "👍", "👎", "✊", "👊", "🤛", "🤜", "👏", "🙌", "🫶", "👐", "🤲",
+            "🤝", "🙏", "✍️", "💅", "🤳", "💪", "🦾", "👀", "👁️", "🧠", "🗣️", "👤",
+            "👥", "🫂", "👶", "👧", "🧒", "👦", "👩", "🧑", "👨", "👵", "🧓", "👴"
         ),
         "❤️" to listOf(
-            "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔", "❤️‍🔥", "💕",
-            "💞", "💓", "💗", "💖", "💘", "💝", "💟", "✨", "⭐", "🌟", "💫", "🔥",
-            "💯", "🎉", "🎊", "🎈", "🎁", "🏆", "🥇", "🌹", "🌺", "🌸", "💐", "🌙"
+            "❤️", "🩷", "🧡", "💛", "💚", "💙", "🩵", "💜", "🤎", "🖤", "🩶", "🤍",
+            "💔", "❤️‍🔥", "❤️‍🩹", "❣️", "💕", "💞", "💓", "💗", "💖", "💘", "💝", "💟",
+            "✨", "⭐", "🌟", "💫", "⚡", "🔥", "💥", "💢", "💨", "💦", "💤", "💯",
+            "🎉", "🎊", "🎈", "🎁", "🎀", "🏆", "🥇", "🥈", "🥉", "🎖️", "👑", "💎",
+            "✅", "❌", "⚠️", "❓", "❗", "💬", "💭", "🔔", "🎵", "🎶"
+        ),
+        "🐶" to listOf(
+            "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐻‍❄️", "🐨", "🐯", "🦁",
+            "🐮", "🐷", "🐸", "🐵", "🙈", "🙉", "🙊", "🐔", "🐧", "🐦", "🐤", "🦆",
+            "🦅", "🦉", "🦇", "🐺", "🐗", "🐴", "🦄", "🐝", "🦋", "🐌", "🐞", "🐢",
+            "🐍", "🐙", "🐠", "🐟", "🐬", "🐳", "🦈", "🐊", "🐘", "🦒", "🐪", "🦚",
+            "🌸", "🌺", "🌹", "🥀", "🌷", "💐", "🌻", "🌼", "🌱", "🌿", "🍀", "🍁",
+            "🌴", "🌳", "🌙", "☀️", "🌈", "☁️", "🌧️", "⛈️", "❄️", "🌊"
         ),
         "🍔" to listOf(
-            "☕", "🍵", "🧋", "🥤", "🍕", "🍔", "🍟", "🌭", "🥪", "🌮", "🌯", "🍜",
-            "🍝", "🍛", "🍚", "🍱", "🥟", "🍤", "🍰", "🎂", "🧁", "🍩", "🍪", "🍫",
-            "🍎", "🍌", "🍉", "🍇", "🍓", "🥭", "🍍", "🥥"
+            "☕", "🍵", "🧋", "🥤", "🧃", "🥛", "🍺", "🥂", "🍾", "🍕", "🍔", "🍟",
+            "🌭", "🥪", "🌮", "🌯", "🥙", "🥚", "🍳", "🥘", "🍲", "🥗", "🍿", "🧈",
+            "🍜", "🍝", "🍛", "🍚", "🍙", "🍱", "🥟", "🍤", "🍥", "🥮", "🍡", "🍦",
+            "🍧", "🍨", "🍩", "🍪", "🎂", "🍰", "🧁", "🥧", "🍫", "🍬", "🍭", "🍯",
+            "🍎", "🍏", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐", "🍈", "🍒",
+            "🍑", "🥭", "🍍", "🥥", "🥝", "🍅", "🥑", "🥦", "🌶️", "🧄"
+        ),
+        "⚽" to listOf(
+            "⚽", "🏀", "🏈", "⚾", "🥎", "🎾", "🏐", "🏉", "🥏", "🎱", "🪀", "🏓",
+            "🏸", "🏒", "🏏", "🥅", "⛳", "🪁", "🏹", "🎣", "🤿", "🥊", "🥋", "⛸️",
+            "🎿", "🛹", "🛼", "🎯", "🎮", "🕹️", "🎲", "♟️", "🧩", "🎭", "🎨", "🎬",
+            "🎤", "🎧", "🎼", "🎹", "🥁", "🎷", "🎺", "🎸", "🎻", "🎪"
+        ),
+        "✈️" to listOf(
+            "🚗", "🚕", "🚙", "🚌", "🚎", "🏎️", "🚓", "🚑", "🚒", "🚐", "🛻", "🚚",
+            "🚜", "🛵", "🏍️", "🚲", "🛴", "🚂", "🚆", "🚇", "✈️", "🛫", "🛬", "🚀",
+            "🛸", "🚁", "⛵", "🚤", "🛳️", "⛴️", "🏠", "🏡", "🏢", "🏥", "🏦", "🏨",
+            "🏫", "🕌", "🕍", "⛪", "🏰", "🗼", "🗽", "🎡", "🎢", "🏖️", "🏔️", "🌍"
+        ),
+        "💡" to listOf(
+            "🇧🇩", "🇮🇳", "🇵🇰", "🇺🇸", "🇬🇧", "🇸🇦", "🇦🇪", "🇯🇵", "🇰🇷", "🇨🇦", "🇦🇺", "🇩🇪",
+            "📱", "💻", "⌨️", "🖥️", "🖨️", "📷", "🎥", "📺", "📻", "⏰", "⏱️", "🔋",
+            "🔌", "💡", "🔦", "🕯️", "💸", "💵", "💰", "💳", "💎", "⚖️", "🔧", "🔨",
+            "⚙️", "🔒", "🔓", "🔑", "🗝️", "📦", "✉️", "📧", "📝", "📚", "📖", "📌",
+            "📍", "📎", "✂️", "🗑️", "📅", "📆", "📊", "📈", "📉"
         ),
         "^_^" to listOf(
             "(^_^)", "(^o^)", "(≧◡≦)", "(ಥ_ಥ)", "¯\\_(ツ)_/¯", "(╯°□°)╯︵ ┻━┻",
-            "(づ｡◕‿‿◕｡)づ", "(•_•)", "(¬_¬)", "(♥_♥)", "(T_T)", "(O_O)"
+            "(づ｡◕‿‿◕｡)づ", "(•_•)", "(¬_¬)", "(♥_♥)", "(T_T)", "(O_O)",
+            "(｡♥‿♥｡)", "(ง •̀_•́)ง", "(☞ﾟヮﾟ)☞", "(◠‿◠)", "(っ˘̩╭╮˘̩)っ", "ʕ•ᴥ•ʔ"
         )
     )
 
@@ -364,20 +403,35 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         }
 
-        // Category tabs
-        val tabBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (36 * density).toInt())
+        // Horizontally scrollable pill category tabs (9 categories)
+        val tabScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (40 * density).toInt())
             setBackgroundColor(palette.topBarBg)
         }
+        val tabBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+        }
         emojiCategories.forEachIndexed { idx, (tabIcon, _) ->
+            val active = idx == selectedEmojiCategory
             val tab = TextView(context).apply {
                 text = tabIcon
                 gravity = Gravity.CENTER
-                setTextColor(if (idx == selectedEmojiCategory) palette.actionKeyBg else palette.hintText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tabIcon == "^_^") 13f else 17f)
-                typeface = if (idx == selectedEmojiCategory) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+                setTextColor(if (active) palette.actionKeyText else palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tabIcon == "^_^") 12.5f else 18f)
+                typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (32 * density).toInt()).apply {
+                    marginEnd = (4 * density).toInt()
+                }
+                if (active) {
+                    background = GradientDrawable().apply {
+                        setColor(palette.actionKeyBg)
+                        cornerRadius = 16f * density
+                    }
+                }
                 setOnClickListener {
                     selectedEmojiCategory = idx
                     showEmoji(palette)
@@ -385,7 +439,8 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             }
             tabBar.addView(tab)
         }
-        root.addView(tabBar)
+        tabScroll.addView(tabBar)
+        root.addView(tabScroll)
 
         // Emoji grid
         val scroll = ScrollView(context).apply {
@@ -568,6 +623,102 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         addView(grid)
     }
 
+    fun showTranslate(newPalette: NoxThemePalette, activeLayout: KeyboardLayoutId) {
+        palette = newPalette
+        isShowingMenu = false
+        setBackgroundColor(palette.keyboardBg)
+        removeAllViews()
+
+        val scroll = ScrollView(context).apply {
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+        }
+
+        container.addView(TextView(context).apply {
+            text = "Switch Keyboard Language"
+            setTextColor(palette.hintText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(4, 0, 4, (8 * density).toInt())
+        })
+
+        // 2x2 pill layout buttons
+        val langGrid = GridLayout(context).apply {
+            columnCount = 2
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        }
+        KeyboardLayoutId.entries.forEach { layout ->
+            val selected = layout == activeLayout
+            val chip = TextView(context).apply {
+                text = layout.displayName
+                gravity = Gravity.CENTER
+                setTextColor(if (selected) palette.actionKeyText else palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding((10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
+                background = makePillStateBg(
+                    normal = if (selected) palette.actionKeyBg else palette.keyBg,
+                    pressed = palette.keyPressedBg,
+                    radiusDp = 24f
+                )
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = LayoutParams.WRAP_CONTENT
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                }
+                setOnClickListener {
+                    listener?.onSwitchLayout(layout)
+                    listener?.onSelectPanel(ToolPanelType.NONE)
+                }
+            }
+            langGrid.addView(chip)
+        }
+        container.addView(langGrid)
+
+        container.addView(TextView(context).apply {
+            text = "Quick Bangla Phrases (1-Tap Insert)"
+            setTextColor(palette.hintText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(4, (12 * density).toInt(), 4, (8 * density).toInt())
+        })
+
+        val phrases = listOf(
+            "আসসালামু আলাইকুম ", "কেমন আছেন? ", "ভালো আছি ",
+            "ধন্যবাদ ", "ইনশাআল্লাহ ", "ঠিক আছে "
+        )
+        val phraseGrid = GridLayout(context).apply {
+            columnCount = 2
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        }
+        phrases.forEach { phrase ->
+            val btn = TextView(context).apply {
+                text = phrase.trim()
+                gravity = Gravity.CENTER
+                setTextColor(palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+                background = makePillStateBg(palette.functionalKeyBg, palette.keyPressedBg, 22f)
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = LayoutParams.WRAP_CONTENT
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                }
+                setOnClickListener { listener?.onInsertText(phrase) }
+            }
+            phraseGrid.addView(btn)
+        }
+        container.addView(phraseGrid)
+
+        scroll.addView(container)
+        addView(scroll)
+    }
+
     fun showVoice(newPalette: NoxThemePalette, statusText: String, listening: Boolean) {
         palette = newPalette
         isShowingMenu = false
@@ -578,29 +729,37 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            setPadding((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
+            setPadding((16 * density).toInt(), (8 * density).toInt(), (16 * density).toInt(), (10 * density).toInt())
         }
+
+        // Animated 3D Glowing Voice Orb
+        val orbSize = (128 * density).toInt()
+        val orb = AnimatedVoiceMicView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(orbSize, orbSize)
+            setListening(listening)
+            setOnClickListener {
+                if (listening) listener?.onVoiceStop() else listener?.onVoiceStart()
+            }
+        }
+        box.addView(orb)
 
         box.addView(TextView(context).apply {
             text = statusText
             gravity = Gravity.CENTER
             setTextColor(palette.keyText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, (14 * density).toInt())
+            setPadding(0, (6 * density).toInt(), 0, (10 * density).toInt())
         })
 
         box.addView(TextView(context).apply {
-            text = if (listening) "⏹ Stop Listening" else "🎤 Tap to Speak"
+            text = if (listening) "Stop Listening" else "Tap Orb to Speak"
             gravity = Gravity.CENTER
             setTextColor(palette.actionKeyText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding((24 * density).toInt(), (12 * density).toInt(), (24 * density).toInt(), (12 * density).toInt())
-            background = GradientDrawable().apply {
-                setColor(palette.actionKeyBg)
-                cornerRadius = 24f * density
-            }
+            setPadding((22 * density).toInt(), (9 * density).toInt(), (22 * density).toInt(), (9 * density).toInt())
+            background = makePillStateBg(palette.actionKeyBg, palette.keyPressedBg, 22f)
             setOnClickListener {
                 if (listening) listener?.onVoiceStop() else listener?.onVoiceStart()
             }

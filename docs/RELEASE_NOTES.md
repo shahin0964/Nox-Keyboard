@@ -1,17 +1,21 @@
-# Nox Keyboard — Release Notes (v1.0.6)
+# Nox Keyboard — Release Notes (v1.0.7)
 
 **Application:** Nox Keyboard  
 **Package Name:** `com.nox.keyboard`  
-**Version:** `1.0.6` (`versionCode = 11`)
+**Version:** `1.0.7` (`versionCode = 12`)
 
 ---
 
+## Fixed
+- **Eliminated Black Corner Shadows Behind Spacebar & Action Keys (`NoxCanvasKeyboardView`):** Matched keycap shadow corner radii (`0.45 * height` on pill keys, `8dp` on character keys) and removed dark-theme drop shadows so zero dark corner artifacts ever appear behind Spacebar, `Done`, or letter keys.
+- **Crash-Safe Clipboard & Voice Typing (`NoxInputMethodService`):** Wrapped clipboard sync and `SpeechRecognizer` creation in safe `runCatching` blocks and added on-demand system clipboard syncing whenever the Clipboard panel opens so tapping Clipboard or Voice never closes the keyboard or app.
+
 ## Added
-- **18 Modern Material Rounded Vector Icons (`res/drawable/ic_tb_*.xml`):** Created crisp, theme-tinted Android Vector Drawables for every single keyboard toolbar and 3-page menu option (`ic_tb_menu`, `ic_tb_close`, `ic_tb_settings`, `ic_tb_translate`, `ic_tb_clipboard`, `ic_tb_mic`, `ic_tb_emoji`, `ic_tb_onehand`, `ic_tb_text_edit`, `ic_tb_share`, `ic_tb_resize`, `ic_tb_floating`, `ic_tb_undo`, `ic_tb_globe`, `ic_tb_sticker`, `ic_tb_symbols`, `ic_tb_theme`, `ic_tb_edit`).
+- **Functional Language & Quick Phrases Panel (`ToolPanelType.TRANSLATE`):** Tapping `文A` now opens a full inline panel with 2×2 pill language switchers (`English`, `অভ্র`, `প্রভাত`, `জাতীয়`) plus 1-tap Bengali quick phrases (`আসসালামু আলাইকুম`, `কেমন আছেন?`, `ভালো আছি`, `ধন্যবাদ`, `ইনশাআল্লাহ`, `ঠিক আছে`).
+- **3D Animated Voice Mic Orb (`AnimatedVoiceMicView`):** Added a custom `Canvas`-animated 3D glowing cyan-indigo-magenta Voice Orb with pulsing neon wave rings and live sound equalizer bars inside the Voice Typing panel.
+- **Long-Press `, 😀` Key to Open Full Emoji Panel:** Holding the bottom-row `, 😀` key now opens the complete Emoji Picker directly (quick tap still inserts `,`).
+- **Expanded to 9 Rich Emoji & Kaomoji Categories (400+ Emojis):** Added horizontally scrollable pill category tabs covering Smileys, People & Gestures, Hearts & Symbols, Animals & Nature, Food & Drink, Sports & Activities, Travel & Places, Objects & Flags (including 🇧🇩), and Kaomoji.
 
 ## Updated
-- **Modern Top Toolbar & 3-Page Pill Menu Icons (`TopStripView`, `ToolsPanelHost`):** Replaced all legacy Unicode symbols and flat system emojis (`⊞`, `⚙`, `📋`, `🎤`, etc.) with sharp, scalable Material Rounded `ImageView` vector icons tinted cleanly to match every active keyboard theme.
-- **Version Metadata:** Incremented version to `1.0.6` (`versionCode = 11`).
-
-## Fixed
-- **Crisp Four-Square & Gear Rendering Across All Android Fonts:** Eliminated font-dependent Unicode glyphs (like `⊞` rendering as `田`) by using native Android Vector Drawables.
+- **Rounded Keyboard Top Corners (`22dp`):** Added smooth `22dp` rounded top-left and top-right corners to the keyboard frame (`rootContainer` & `TopStripView`).
+- **Version Metadata:** Incremented version to `1.0.7` (`versionCode = 12`).

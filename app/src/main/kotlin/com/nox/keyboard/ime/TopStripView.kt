@@ -24,6 +24,7 @@ enum class ToolPanelType {
     MENU,
     EMOJI,
     CLIPBOARD,
+    TRANSLATE,
     TEXT_EDIT,
     VOICE
 }
@@ -90,7 +91,11 @@ class TopStripView(context: Context) : FrameLayout(context) {
     fun applyTheme(newPalette: NoxThemePalette, currentPanel: ToolPanelType) {
         palette = newPalette
         activePanel = currentPanel
-        setBackgroundColor(palette.topBarBg)
+        val r = 22f * density
+        background = GradientDrawable().apply {
+            setColor(palette.topBarBg)
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
         statusPill.setTextColor(palette.actionKeyText)
         statusPill.background = GradientDrawable().apply {
             setColor(palette.actionKeyBg)
@@ -170,9 +175,9 @@ class TopStripView(context: Context) : FrameLayout(context) {
             listener?.onOpenSettings()
         })
 
-        // 3. Language / Translate
-        toolbarRow.addView(makePillIconAction(R.drawable.ic_tb_translate, active = false) {
-            listener?.onQuickLanguageSwitch()
+        // 3. Language / Translate panel
+        toolbarRow.addView(makePillIconAction(R.drawable.ic_tb_translate, active = activePanel == ToolPanelType.TRANSLATE) {
+            listener?.onTogglePanel(ToolPanelType.TRANSLATE)
         })
 
         // 4. Clipboard

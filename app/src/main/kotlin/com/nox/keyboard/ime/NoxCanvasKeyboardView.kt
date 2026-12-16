@@ -40,6 +40,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         fun onCursorStep(delta: Int)
         fun onBackspaceSwipeWord()
         fun onKeyFeedback(isFunctional: Boolean)
+        fun onLongPressEmojiKey()
     }
 
     var listener: Listener? = null
@@ -96,6 +97,13 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
     private val longPressRunnable = Runnable {
         val active = activePointers[primaryPointerId] ?: return@Runnable
         if (spaceSwiped || backspaceSwiped) return@Runnable
+        if (active.spec.output == "," && active.spec.hint == "😀") {
+            longPressTriggered = true
+            dismissPreview()
+            listener?.onKeyFeedback(true)
+            listener?.onLongPressEmojiKey()
+            return@Runnable
+        }
         val subs = active.spec.subKeys
         if (subs.isNotEmpty()) {
             longPressTriggered = true
@@ -227,15 +235,15 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             }
 
             if (palette.keyBorders || isPressed || spec.isAction || spec.action == KeyAction.SPACE) {
-                if (palette.keyBorders && !isPressed) {
-                    shadowPaint.color = if (palette.isDark) 0x55000000 else 0x26000000
+                val corner = if (spec.isAction || spec.action == KeyAction.SPACE) r.height() * 0.45f else 8f * density
+                if (palette.keyBorders && !isPressed && !palette.isDark) {
+                    shadowPaint.color = 0x1E000000
                     canvas.drawRoundRect(
                         r.left, r.top + 1.2f * density, r.right, r.bottom + 1.2f * density,
-                        radius, radius, shadowPaint
+                        corner, corner, shadowPaint
                     )
                 }
                 keyPaint.color = bgColor
-                val corner = if (spec.isAction || spec.action == KeyAction.SPACE) r.height() * 0.45f else radius
                 canvas.drawRoundRect(r, corner, corner, keyPaint)
             }
 

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.net.Uri
@@ -497,6 +498,10 @@ class NoxInputMethodService : InputMethodService(),
         }
     }
 
+    override fun onLongPressEmojiKey() {
+        openPanel(ToolPanelType.EMOJI)
+    }
+
     // ==================== TopStripView.Listener ====================
 
     override fun onSuggestionClicked(word: String) {
@@ -758,20 +763,38 @@ class NoxInputMethodService : InputMethodService(),
             when (panel) {
                 ToolPanelType.MENU -> host.showMenu(palette, activeLayout, oneHandedMode, floatingMode)
                 ToolPanelType.EMOJI -> host.showEmoji(palette)
-                ToolPanelType.CLIPBOARD -> host.showClipboard(
-                    palette,
-                    clipboardStore.getAllClips(settings.clipboardRetentionHours),
-                    settings.clipboardEnabled
-                )
+                ToolPanelType.TRANSLATE -> host.showTranslate(palette, activeLayout)
+                ToolPanelType.CLIPBOARD -> {
+                    runCatching {
+                        if (settings.clipboardEnabled && !isSensitiveField) {
+                            val clip = clipboardManager?.primaryClip
+                            if (clip != null && clip.itemCount > 0) {
+                                val latest = clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                                if (latest.isNotBlank()) clipboardStore.addClip(latest)
+                            }
+                        }
+                        val items = clipboardStore.getAllClips(settings.clipboardRetentionHours)
+                        host.showClipboard(palette, items, settings.clipboardEnabled)
+                    }.onFailure {
+                        host.showClipboard(palette, emptyList(), settings.clipboardEnabled)
+                    }
+                }
                 ToolPanelType.TEXT_EDIT -> host.showTextEdit(palette)
                 ToolPanelType.VOICE -> {
-                    host.showVoice(palette, "Tap the button below to speak (${activeLayout.spaceLabel})", false)
+                    host.showVoice(palette, "Tap the 3D orb to speak (${activeLayout.spaceLabel})", false)
                     startVoiceRecognition()
                 }
                 ToolPanelType.NONE -> Unit
             }
         }
-        rootContainer?.setBackgroundColor(palette.keyboardBg)
+        val r = 22f * resources.displayMetrics.density
+        rootContainer?.apply {
+            background = GradientDrawable().apply {
+                setColor(palette.keyboardBg)
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+            clipToOutline = true
+        }
         @Suppress("DEPRECATION")
         runCatching { window?.window?.navigationBarColor = palette.keyboardBg }
         topStrip?.applyTheme(palette, activePanel)
@@ -845,7 +868,14 @@ class NoxInputMethodService : InputMethodService(),
             showNumberRow = settings.numberRow,
             actionLabel = editorActionLabel
         )
-        rootContainer?.setBackgroundColor(palette.keyboardBg)
+        val r = 22f * resources.displayMetrics.density
+        rootContainer?.apply {
+            background = GradientDrawable().apply {
+                setColor(palette.keyboardBg)
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+            clipToOutline = true
+        }
         @Suppress("DEPRECATION")
         runCatching { window?.window?.navigationBarColor = palette.keyboardBg }
         topStrip?.applyTheme(palette, activePanel)
@@ -906,7 +936,11 @@ class NoxInputMethodService : InputMethodService(),
             return
         }
         stopVoiceRecognition()
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(this) }.getOrNull()
+        if (recognizer == null) {
+            panelHost?.showVoice(palette, "Voice input is unavailable on this device.", false)
+            return
+        }
         speechRecognizer = recognizer
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
