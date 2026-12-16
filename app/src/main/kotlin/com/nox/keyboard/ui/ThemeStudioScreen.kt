@@ -129,6 +129,12 @@ fun ThemeStudioScreen(
         val is3dAnimated: Boolean = false
     )
 
+    val pure3dGlossyCards = listOf(
+        VisualThemeCard("pure3d_crystal", "3D Crystal Glass", Color(0xFF38BDF8), NoxThemeCatalog.pure3dCrystal, is3dAnimated = true),
+        VisualThemeCard("pure3d_gold", "3D Liquid Gold", Color(0xFFFBBF24), NoxThemeCatalog.pure3dGold, is3dAnimated = true),
+        VisualThemeCard("pure3d_ruby", "3D Ruby Gloss", Color(0xFFEC4899), NoxThemeCatalog.pure3dRuby, is3dAnimated = true),
+        VisualThemeCard("pure3d_pearl", "3D Pearl Frost", Color(0xFF93C5FD), NoxThemeCatalog.pure3dPearl, is3dAnimated = true)
+    )
     val animated3dCards = listOf(
         VisualThemeCard("anim_aurora", "3D Neon Aurora", Color(0xFF22D3EE), NoxThemeCatalog.neonAurora3d, is3dAnimated = true),
         VisualThemeCard("anim_cyber", "3D Cyber Pulse", Color(0xFFE879F9), NoxThemeCatalog.cyberPulse3d, is3dAnimated = true),
@@ -262,6 +268,58 @@ fun ThemeStudioScreen(
             // ==================== SUB-TAB CONTENT ====================
             when (selectedSubTab) {
                 0 -> {
+                    // Pure 3D Floating Glossy Themes Section
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pure 3D Glossy", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.horizontalGradient(listOf(Color(0xFFF59E0B), Color(0xFFEC4899), Color(0xFF06B6D4))))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text("PURE 3D", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+
+                    pure3dGlossyCards.chunked(2).forEach { pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pair.forEach { card ->
+                                val selected = pendingThemeId == card.id
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    MiniKeyboardThemeTile(
+                                        palette = card.palette,
+                                        selected = selected,
+                                        is3dBadge = true,
+                                        onClick = {
+                                            pendingThemeId = card.id
+                                            appliedNotice = false
+                                        }
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(11.dp)
+                                                .clip(CircleShape)
+                                                .background(card.dotColor)
+                                                .border(1.5.dp, Color.White, CircleShape)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(card.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // 3D Animated Themes Section
                     Row(
                         modifier = Modifier.fillMaxWidth(),

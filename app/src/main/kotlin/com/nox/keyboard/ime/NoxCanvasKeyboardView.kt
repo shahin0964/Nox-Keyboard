@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
@@ -67,6 +68,8 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeWidth = 1.2f * density
     }
+    private val glossPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val extrudePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val animBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var animPhase: Float = 0f
     private val bgAnimator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
@@ -282,7 +285,12 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 else -> palette.keyBg
             }
 
-            if (palette.keyBorders || isPressed || spec.isAction || spec.action == KeyAction.SPACE || palette.is3d) {
+            val pressDy = if (palette.isPure3dGlossy && isPressed) 2.2f * density else 0f
+
+            if (palette.isPure3dGlossy) {
+                val corner = if (spec.isAction || spec.action == KeyAction.SPACE) r.height() * 0.45f else 11f * density
+                drawPure3dFloatingKey(canvas, r, corner, bgColor, isPressed, pressDy)
+            } else if (palette.keyBorders || isPressed || spec.isAction || spec.action == KeyAction.SPACE || palette.is3d) {
                 val corner = if (spec.isAction || spec.action == KeyAction.SPACE) r.height() * 0.45f else 9f * density
                 if (palette.is3d && !isPressed) {
                     // 3D raised bottom bevel lip + crisp top neon specular rim
@@ -315,7 +323,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 canvas.drawText(
                     spec.hint,
                     r.right - 4.5f * density,
-                    r.top + 12.5f * density,
+                    r.top + 12.5f * density + pressDy,
                     hintPaint
                 )
             }
@@ -331,7 +339,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 spacePaint.textSize = 14f * density
                 val slideFraction = (abs(spaceSwipeOffsetX) / (56f * density)).coerceIn(0f, 1f)
                 spacePaint.alpha = ((1f - slideFraction * 0.55f) * 255).toInt().coerceIn(80, 255)
-                val baseY = r.centerY() - (spacePaint.descent() + spacePaint.ascent()) / 2f
+                val baseY = r.centerY() - (spacePaint.descent() + spacePaint.ascent()) / 2f + pressDy
                 canvas.save()
                 canvas.clipRect(r.left + 8f * density, r.top, r.right - 8f * density, r.bottom)
                 canvas.drawText(spec.label, r.centerX() + spaceSwipeOffsetX, baseY, spacePaint)
@@ -345,7 +353,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                     spec.isFunctional -> 19.5f * density
                     else -> 22.5f * density
                 }
-                val baseY = r.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+                val baseY = r.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f + pressDy
                 canvas.drawText(spec.label, r.centerX(), baseY, labelPaint)
                 labelPaint.alpha = 255
             }
@@ -363,11 +371,15 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 val y = event.getY(actionIndex)
                 val hit = findKeyAt(x, y) ?: return true
 
-                // Multi-touch rollover: commit previous finger's character key immediately
+                // Multi-touch rollover: commit previous finger's character OR space key immediately so fast typing NEVER drops Space!
                 if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && primaryPointerId != -1) {
                     val prevKey = activePointers.remove(primaryPointerId)
-                    if (prevKey != null && prevKey.spec.action == KeyAction.CHARACTER && !longPressTriggered) {
-                        listener?.onKeyOutput(prevKey.spec.output)
+                    if (prevKey != null && !longPressTriggered) {
+                        when (prevKey.spec.action) {
+                            KeyAction.CHARACTER -> listener?.onKeyOutput(prevKey.spec.output)
+                            KeyAction.SPACE -> if (!spaceSwiped) listener?.onAction(KeyAction.SPACE)
+                            else -> Unit
+                        }
                     }
                     cancelPendingRunnables()
                     dismissPreview()
@@ -409,21 +421,26 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 if (current.spec.action == KeyAction.SPACE) {
                     val dx = x - downX
                     if (settings.spaceSwipeMode == SpaceSwipeMode.MOVE_CURSOR) {
-                        val stepPx = 16f * density
-                        val delta = x - lastCursorX
-                        spaceSwipeOffsetX = (dx * 0.35f).coerceIn(-36f * density, 36f * density)
-                        invalidate()
-                        if (abs(delta) >= stepPx) {
-                            spaceSwiped = true
-                            listener?.onCursorStep(if (delta > 0) 1 else -1)
-                            listener?.onKeyFeedback(true)
-                            lastCursorX = x
+                        val slopPx = 22f * density
+                        if (spaceSwiped || abs(dx) >= slopPx) {
+                            val stepPx = 18f * density
+                            val delta = x - lastCursorX
+                            spaceSwipeOffsetX = (dx * 0.35f).coerceIn(-36f * density, 36f * density)
+                            invalidate()
+                            if (abs(delta) >= stepPx) {
+                                spaceSwiped = true
+                                listener?.onCursorStep(if (delta > 0) 1 else -1)
+                                listener?.onKeyFeedback(true)
+                                lastCursorX = x
+                            }
                         }
                     } else {
                         if (!spaceSwiped) {
-                            spaceSwipeOffsetX = dx.coerceIn(-62f * density, 62f * density)
-                            invalidate()
-                            if (abs(dx) >= 44f * density) {
+                            if (abs(dx) >= 14f * density) {
+                                spaceSwipeOffsetX = dx.coerceIn(-62f * density, 62f * density)
+                                invalidate()
+                            }
+                            if (abs(dx) >= 48f * density) {
                                 spaceSwiped = true
                                 val dir = if (dx > 0) 1 else -1
                                 listener?.onKeyFeedback(true)
@@ -539,6 +556,110 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         return null
     }
 
+    private fun drawPure3dFloatingKey(
+        canvas: Canvas,
+        r: RectF,
+        corner: Float,
+        baseColor: Int,
+        isPressed: Boolean,
+        pressDy: Float
+    ) {
+        val top = r.top + pressDy
+        val bottom = r.bottom - (2.4f * density) + pressDy
+
+        // 1. Floating ambient drop shadow beneath the floating 3D keycap
+        if (!isPressed) {
+            shadowPaint.color = if (palette.isDark) 0x55000000 else 0x240F172A
+            canvas.drawRoundRect(
+                r.left + 1.5f * density,
+                bottom + 1.5f * density,
+                r.right - 1.5f * density,
+                r.bottom + 3.2f * density,
+                corner,
+                corner,
+                shadowPaint
+            )
+            // Subtle colored underglow for dark pure-3D themes
+            if (palette.isDark) {
+                shadowPaint.color = (palette.dividerColor and 0x00FFFFFF) or 0x28000000
+                canvas.drawRoundRect(
+                    r.left + 2f * density,
+                    bottom,
+                    r.right - 2f * density,
+                    r.bottom + 2.2f * density,
+                    corner,
+                    corner,
+                    shadowPaint
+                )
+            }
+        }
+
+        // 2. Physical 3D extruded side/bottom wall
+        val extrudeColor = shadeColor(baseColor, if (palette.isDark) 0.55f else 0.78f)
+        extrudePaint.color = extrudeColor
+        canvas.drawRoundRect(
+            r.left,
+            top + 2.5f * density,
+            r.right,
+            r.bottom + (if (isPressed) 0.6f * density else 1.2f * density),
+            corner,
+            corner,
+            extrudePaint
+        )
+
+        // 3. Convex 3D vertical gradient top face
+        val topTint = shadeColor(baseColor, if (palette.isDark) 1.32f else 1.04f)
+        val bottomTint = shadeColor(baseColor, if (palette.isDark) 0.85f else 0.93f)
+        keyPaint.shader = LinearGradient(
+            r.left, top, r.left, bottom,
+            intArrayOf(topTint, baseColor, bottomTint),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(r.left, top, r.right, bottom, corner, corner, keyPaint)
+        keyPaint.shader = null
+
+        // 4. Curved top glossy glass reflection (top 44% of face)
+        val glossInsetX = 2.5f * density
+        val glossTop = top + 1.4f * density
+        val glossBottom = top + (bottom - top) * 0.46f
+        glossPaint.shader = LinearGradient(
+            r.left, glossTop, r.left, glossBottom,
+            intArrayOf(
+                if (palette.isDark) 0x5AFFFFFF else 0xCCFFFFFF.toInt(),
+                0x08FFFFFF
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(
+            r.left + glossInsetX,
+            glossTop,
+            r.right - glossInsetX,
+            glossBottom,
+            corner * 0.85f,
+            corner * 0.85f,
+            glossPaint
+        )
+        glossPaint.shader = null
+
+        // 5. Crisp specular 3D rim border
+        rimPaint.color = if (palette.isDark) {
+            (palette.dividerColor and 0x00FFFFFF) or 0x77000000
+        } else {
+            0xCCFFFFFF.toInt()
+        }
+        canvas.drawRoundRect(r.left, top, r.right, bottom, corner, corner, rimPaint)
+    }
+
+    private fun shadeColor(color: Int, factor: Float): Int {
+        val a = Color.alpha(color)
+        val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
+        return Color.argb(a, r, g, b)
+    }
+
     private fun drawAnimated3dBackground(canvas: Canvas, style: String) {
         val w = width.toFloat().coerceAtLeast(1f)
         val h = height.toFloat().coerceAtLeast(1f)
@@ -548,6 +669,10 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         val c2Y = h * (0.65f + 0.22f * cos(animPhase * 1.2f))
 
         val (orb1, orb2) = when (style) {
+            "crystal" -> 0x6606B6D4 to 0x663B82F6
+            "gold" -> 0x66F59E0B to 0x55D97706
+            "ruby" -> 0x66EC4899 to 0x66E11D48
+            "pearl" -> 0x55FFFFFF to 0x4460A5FA
             "cyber" -> 0x66D946EF to 0x666366F1
             "sunset" -> 0x66F59E0B to 0x66EC4899
             "emerald" -> 0x6610B981 to 0x6606B6D4
@@ -566,12 +691,15 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         for (mk in measuredKeys) {
             if (mk.rect.contains(x, y)) return mk
         }
-        // Nearest key fallback inside padding gaps
+        // Nearest-edge (not center!) fallback so wide keys like Spacebar and narrow keys like '.' NEVER miss in padding gaps
         var best: MeasuredKey? = null
         var bestDist = Float.MAX_VALUE
         for (mk in measuredKeys) {
-            val dx = x - mk.rect.centerX()
-            val dy = y - mk.rect.centerY()
+            val r = mk.rect
+            val cx = x.coerceIn(r.left, r.right)
+            val cy = y.coerceIn(r.top, r.bottom)
+            val dx = x - cx
+            val dy = y - cy
             val d = dx * dx + dy * dy
             if (d < bestDist) {
                 bestDist = d

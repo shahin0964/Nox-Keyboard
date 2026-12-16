@@ -48,6 +48,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         fun onToggleFloating()
         fun onCycleResize()
         fun onUndo()
+        fun onDeleteBackward()
         fun onShareApp()
         fun onOpenSymbols()
         fun onToggleClipboardPin(id: Long)
@@ -547,6 +548,38 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         }
         scroll.addView(grid)
         root.addView(scroll)
+
+        // Gboard-style bottom bar inside Emoji panel: [ABC]  [Search/Quick]  [⌫]
+        val bottomBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(palette.topBarBg)
+            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (40 * density).toInt())
+        }
+        bottomBar.addView(TextView(context).apply {
+            text = "ABC"
+            gravity = Gravity.CENTER
+            setTextColor(palette.keyText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((14 * density).toInt(), (5 * density).toInt(), (14 * density).toInt(), (5 * density).toInt())
+            background = makePillStateBg(palette.functionalKeyBg, palette.keyPressedBg, 16f)
+            setOnClickListener { listener?.onSelectPanel(ToolPanelType.NONE) }
+        })
+        bottomBar.addView(View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        })
+        bottomBar.addView(TextView(context).apply {
+            text = "⌫"
+            gravity = Gravity.CENTER
+            setTextColor(palette.keyText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setPadding((18 * density).toInt(), (4 * density).toInt(), (18 * density).toInt(), (4 * density).toInt())
+            background = makePillStateBg(palette.functionalKeyBg, palette.keyPressedBg, 16f)
+            setOnClickListener { listener?.onDeleteBackward() }
+        })
+        root.addView(bottomBar)
         addView(root)
     }
 
@@ -598,44 +631,56 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             val scroll = ScrollView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
             }
-            val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            // Gboard-style 2-column clipboard cards
+            val grid = GridLayout(context).apply {
+                columnCount = 2
+                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            }
             items.forEach { clip ->
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding((10 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
-                    background = GradientDrawable().apply {
-                        setColor(palette.keyBg)
-                        cornerRadius = 10f * density
+                val card = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding((12 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+                    background = makePillStateBg(palette.keyBg, palette.keyPressedBg, 18f)
+                    layoutParams = GridLayout.LayoutParams().apply {
+                        width = 0
+                        height = LayoutParams.WRAP_CONTENT
+                        columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                        setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
                     }
-                    layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = (6 * density).toInt()
-                    }
+                    setOnClickListener { listener?.onInsertText(clip.text) }
                 }
-                row.addView(TextView(context).apply {
+                card.addView(TextView(context).apply {
                     text = clip.text
-                    maxLines = 2
+                    maxLines = 3
                     ellipsize = TextUtils.TruncateAt.END
                     setTextColor(palette.keyText)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-                    setOnClickListener { listener?.onInsertText(clip.text) }
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                 })
-                row.addView(TextView(context).apply {
-                    text = if (clip.pinned) "📌" else "📍"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                    setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
+                val actionRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.END
+                    setPadding(0, (6 * density).toInt(), 0, 0)
+                }
+                actionRow.addView(TextView(context).apply {
+                    text = if (clip.pinned) "📌 Pinned" else "Pin"
+                    setTextColor(if (clip.pinned) palette.actionKeyBg else palette.hintText)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding((6 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
                     setOnClickListener { listener?.onToggleClipboardPin(clip.id) }
                 })
-                row.addView(TextView(context).apply {
-                    text = "🗑"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                    setPadding((6 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                actionRow.addView(TextView(context).apply {
+                    text = "✕"
+                    setTextColor(palette.hintText)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setPadding((6 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
                     setOnClickListener { listener?.onDeleteClipboardItem(clip.id) }
                 })
-                list.addView(row)
+                card.addView(actionRow)
+                grid.addView(card)
             }
-            scroll.addView(list)
+            scroll.addView(grid)
             root.addView(scroll)
         }
         addView(root)
@@ -677,10 +722,10 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             }
         }
 
-        grid.addView(makeBtn("Select All") { listener?.onEditorCommand("select_all") })
+        grid.addView(makeBtn("⇤ Home") { listener?.onEditorCommand("home") })
         grid.addView(makeBtn("▲") { listener?.onCursorMove(0, -1, selectingMode) })
+        grid.addView(makeBtn("Select All") { listener?.onEditorCommand("select_all") })
         grid.addView(makeBtn("Copy") { listener?.onEditorCommand("copy") })
-        grid.addView(makeBtn("Home") { listener?.onEditorCommand("home") })
 
         grid.addView(makeBtn("◀") { listener?.onCursorMove(-1, 0, selectingMode) })
         grid.addView(makeBtn(if (selectingMode) "Select: ON" else "Select", highlighted = selectingMode) {
@@ -690,10 +735,10 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         grid.addView(makeBtn("▶") { listener?.onCursorMove(1, 0, selectingMode) })
         grid.addView(makeBtn("Cut") { listener?.onEditorCommand("cut") })
 
-        grid.addView(makeBtn("Paste") { listener?.onEditorCommand("paste") })
+        grid.addView(makeBtn("End ⇥") { listener?.onEditorCommand("end") })
         grid.addView(makeBtn("▼") { listener?.onCursorMove(0, 1, selectingMode) })
-        grid.addView(makeBtn("End") { listener?.onEditorCommand("end") })
-        grid.addView(makeBtn("⌨ Done", highlighted = true) { listener?.onSelectPanel(ToolPanelType.NONE) })
+        grid.addView(makeBtn("Paste") { listener?.onEditorCommand("paste") })
+        grid.addView(makeBtn("⌫") { listener?.onDeleteBackward() })
 
         addView(grid)
     }

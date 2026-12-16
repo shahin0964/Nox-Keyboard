@@ -23,8 +23,9 @@ data class NoxThemePalette(
     val suggestionPrimaryBg: Int,
     val keyBorders: Boolean = true,
     val isDark: Boolean = false,
-    val animatedStyle: String? = null, // "aurora", "cyber", "sunset", "emerald"
-    val is3d: Boolean = false
+    val animatedStyle: String? = null, // "aurora", "cyber", "sunset", "emerald", "crystal", "gold", "ruby", "pearl"
+    val is3d: Boolean = false,
+    val isPure3dGlossy: Boolean = false
 )
 
 object NoxThemeCatalog {
@@ -265,7 +266,100 @@ object NoxThemeCatalog {
         is3d = true
     )
 
+    // ==================== PURE 3D FLOATING GLOSSY THEMES ====================
+    val pure3dCrystal = NoxThemePalette(
+        id = "pure3d_crystal",
+        name = "3D Crystal Glass",
+        keyboardBg = 0xFF060E24.toInt(),
+        topBarBg = 0xFF07122E.toInt(),
+        keyBg = 0xFF1A3A7A.toInt(),
+        keyPressedBg = 0xFF2563EB.toInt(),
+        functionalKeyBg = 0xFF132959.toInt(),
+        actionKeyBg = 0xFF06B6D4.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFFF0F9FF.toInt(),
+        hintText = 0xFF7DD3FC.toInt(),
+        dividerColor = 0xFF38BDF8.toInt(),
+        popupBg = 0xFF1D4ED8.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF1E3A8A.toInt(),
+        isDark = true,
+        animatedStyle = "crystal",
+        is3d = true,
+        isPure3dGlossy = true
+    )
+
+    val pure3dGold = NoxThemePalette(
+        id = "pure3d_gold",
+        name = "3D Liquid Gold",
+        keyboardBg = 0xFF120D06.toInt(),
+        topBarBg = 0xFF181108.toInt(),
+        keyBg = 0xFF382A14.toInt(),
+        keyPressedBg = 0xFF854D0E.toInt(),
+        functionalKeyBg = 0xFF281E0E.toInt(),
+        actionKeyBg = 0xFFF59E0B.toInt(),
+        actionKeyText = 0xFF1C1408.toInt(),
+        keyText = 0xFFFEF3C7.toInt(),
+        hintText = 0xFFFCD34D.toInt(),
+        dividerColor = 0xFFFBBF24.toInt(),
+        popupBg = 0xFF713F12.toInt(),
+        popupText = 0xFFFFFBEB.toInt(),
+        suggestionPrimaryBg = 0xFF453214.toInt(),
+        isDark = true,
+        animatedStyle = "gold",
+        is3d = true,
+        isPure3dGlossy = true
+    )
+
+    val pure3dRuby = NoxThemePalette(
+        id = "pure3d_ruby",
+        name = "3D Ruby Gloss",
+        keyboardBg = 0xFF1D0614.toInt(),
+        topBarBg = 0xFF240819.toInt(),
+        keyBg = 0xFF5A1238.toInt(),
+        keyPressedBg = 0xFFBE185D.toInt(),
+        functionalKeyBg = 0xFF420D29.toInt(),
+        actionKeyBg = 0xFFEC4899.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFFFFF1F2.toInt(),
+        hintText = 0xFFFDA4AF.toInt(),
+        dividerColor = 0xFFFB7185.toInt(),
+        popupBg = 0xFF9D174D.toInt(),
+        popupText = 0xFFFFFFFF.toInt(),
+        suggestionPrimaryBg = 0xFF6B1642.toInt(),
+        isDark = true,
+        animatedStyle = "ruby",
+        is3d = true,
+        isPure3dGlossy = true
+    )
+
+    val pure3dPearl = NoxThemePalette(
+        id = "pure3d_pearl",
+        name = "3D Pearl Frost",
+        keyboardBg = 0xFFDCE7F7.toInt(),
+        topBarBg = 0xFFD2E0F5.toInt(),
+        keyBg = 0xFFFFFFFF.toInt(),
+        keyPressedBg = 0xFFDBEAFE.toInt(),
+        functionalKeyBg = 0xFFE6EEFA.toInt(),
+        actionKeyBg = 0xFF4F46E5.toInt(),
+        actionKeyText = 0xFFFFFFFF.toInt(),
+        keyText = 0xFF0F172A.toInt(),
+        hintText = 0xFF64748B.toInt(),
+        dividerColor = 0xFF93C5FD.toInt(),
+        popupBg = 0xFFFFFFFF.toInt(),
+        popupText = 0xFF0F172A.toInt(),
+        suggestionPrimaryBg = 0xFFCBDDF7.toInt(),
+        isDark = false,
+        animatedStyle = "pearl",
+        is3d = true,
+        isPure3dGlossy = true
+    )
+
     val animated3dPresets: List<NoxThemePalette> = listOf(
+        pure3dCrystal,
+        pure3dGold,
+        pure3dRuby,
+        pure3dPearl,
         neonAurora3d,
         cyberPulse3d,
         sunsetGlow3d,
@@ -288,6 +382,10 @@ object NoxThemeCatalog {
             Configuration.UI_MODE_NIGHT_YES
 
         val base = when (settings.themeId) {
+            "pure3d_crystal" -> pure3dCrystal
+            "pure3d_gold" -> pure3dGold
+            "pure3d_ruby" -> pure3dRuby
+            "pure3d_pearl" -> pure3dPearl
             "anim_aurora" -> neonAurora3d
             "anim_cyber" -> cyberPulse3d
             "anim_sunset" -> sunsetGlow3d

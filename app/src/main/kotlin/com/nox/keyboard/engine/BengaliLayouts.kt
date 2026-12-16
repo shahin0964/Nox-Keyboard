@@ -244,11 +244,11 @@ object BengaliLayouts {
         val period = if (layoutId.isBengali) "।" else "."
         val periodSubs = if (layoutId.isBengali) listOf(".", "?", "!", ",", ":", ";", "৳") else listOf("?", "!", ",", ":", ";", "'", "\"")
         return listOf(
-            KeySpec(label = if (layoutId.isBengali) "?১২৩" else "?123", action = KeyAction.SYMBOLS, weight = 1.45f, isFunctional = true),
-            KeySpec(label = "🌐", action = KeyAction.SWITCH_LANGUAGE, weight = 1.0f, isFunctional = true),
-            KeySpec(label = ",", output = ",", hint = "😀", subKeys = listOf("😀", "😂", "❤️", "👍", "🙏"), weight = 0.9f, isFunctional = true),
-            KeySpec(label = layoutId.spaceLabel, action = KeyAction.SPACE, weight = 4.15f),
-            KeySpec(label = period, output = period, hint = if (layoutId.isBengali) "." else "?", subKeys = periodSubs, weight = 0.9f, isFunctional = true),
+            KeySpec(label = if (layoutId.isBengali) "?১২৩" else "?123", action = KeyAction.SYMBOLS, weight = 1.4f, isFunctional = true),
+            KeySpec(label = "🌐", action = KeyAction.SWITCH_LANGUAGE, weight = 0.95f, isFunctional = true),
+            KeySpec(label = ",", output = ",", hint = "😀", subKeys = listOf("😀", "😂", "❤️", "👍", "🙏"), weight = 1.0f, isFunctional = true),
+            KeySpec(label = layoutId.spaceLabel, action = KeyAction.SPACE, weight = 3.95f),
+            KeySpec(label = period, output = period, hint = if (layoutId.isBengali) "." else "?", subKeys = periodSubs, weight = 1.1f, isFunctional = true),
             KeySpec(label = actionLabel, action = KeyAction.ENTER, weight = 1.6f, isAction = true)
         )
     }

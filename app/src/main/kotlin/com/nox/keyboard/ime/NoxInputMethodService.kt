@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
@@ -20,14 +21,17 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.text.InputType
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -67,6 +71,12 @@ class NoxInputMethodService : InputMethodService(),
     private lateinit var suggestionEngine: SuggestionEngine
 
     private var rootContainer: LinearLayout? = null
+    private var oneHandRow: LinearLayout? = null
+    private var oneHandSideDock: LinearLayout? = null
+    private var keyboardColumn: LinearLayout? = null
+    private var resizeTopBar: LinearLayout? = null
+    private var resizeLabelView: TextView? = null
+    private var floatingHandleBar: LinearLayout? = null
     private var topStrip: TopStripView? = null
     private var translateBar: TranslateBarView? = null
     private var keyboardView: NoxCanvasKeyboardView? = null
@@ -94,7 +104,11 @@ class NoxInputMethodService : InputMethodService(),
     private var editorActionLabel: String = "↵"
     private var currentImeAction: Int = EditorInfo.IME_ACTION_UNSPECIFIED
     private var oneHandedMode: Boolean = false
+    private var oneHandedRightSide: Boolean = true
     private var floatingMode: Boolean = false
+    private var resizeMode: Boolean = false
+    private var floatOffsetX: Float = 0f
+    private var floatOffsetY: Float = 0f
 
     // Composing state (Avro phonetic raw Latin buffer OR direct word buffer)
     private val composingRaw = StringBuilder()
@@ -169,6 +183,37 @@ class NoxInputMethodService : InputMethodService(),
             )
         }
 
+        val density = resources.displayMetrics.density
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val sideDock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                (64 * density).toInt(),
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val kbCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        }
+
+        val rBar = buildResizeTopBar(density)
         val strip = TopStripView(this).apply {
             listener = this@NoxInputMethodService
         }
@@ -191,13 +236,19 @@ class NoxInputMethodService : InputMethodService(),
                 kb.getCalculatedHeightPx()
             )
         }
+        val fBar = buildFloatingHandleBar(density)
 
-        root.addView(strip)
-        root.addView(tBar)
-        root.addView(kb)
-        root.addView(host)
+        kbCol.addView(rBar)
+        kbCol.addView(strip)
+        kbCol.addView(tBar)
+        kbCol.addView(kb)
+        kbCol.addView(host)
+        kbCol.addView(fBar)
 
-        val density = resources.displayMetrics.density
+        row.addView(sideDock)
+        row.addView(kbCol)
+        root.addView(row)
+
         val extraClearancePx = (16f * density).toInt() // ~2 suta clearance above system navigation bar
         val fallbackNavBarPx = getSystemNavBarHeightPx()
         root.setPadding(0, 0, 0, fallbackNavBarPx + extraClearancePx)
@@ -213,14 +264,209 @@ class NoxInputMethodService : InputMethodService(),
         ViewCompat.requestApplyInsets(root)
 
         rootContainer = root
+        oneHandRow = row
+        oneHandSideDock = sideDock
+        keyboardColumn = kbCol
+        resizeTopBar = rBar
+        floatingHandleBar = fBar
         topStrip = strip
         translateBar = tBar
         keyboardView = kb
         panelHost = host
 
         palette = NoxThemeCatalog.resolve(this, settings)
+        rebuildOneHandSideDock()
+        applyKeyboardLayoutMode()
         refreshKeyboardUi()
         return root
+    }
+
+    private fun buildResizeTopBar(density: Float): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (42 * density).toInt())
+        }
+
+        val resetBtn = TextView(this).apply {
+            text = "Reset"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((12 * density).toInt(), (5 * density).toInt(), (12 * density).toInt(), (5 * density).toInt())
+            setOnClickListener {
+                onKeyFeedback(true)
+                settings = settings.copy(heightScalePercent = 100)
+                resizeLabelView?.text = "══ Drag ↕ 100% ══"
+                refreshKeyboardUi()
+                keyboardView?.requestLayout()
+                serviceScope.launch { prefsRepo.updateInt(NoxPreferencesRepository.Keys.HEIGHT_SCALE, 100) }
+            }
+        }
+
+        val dragHandle = TextView(this).apply {
+            text = "══ Drag ↕ ${settings.heightScalePercent}% ══"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            var dragStartY = 0f
+            var startScale = 100
+            setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        dragStartY = ev.rawY
+                        startScale = settings.heightScalePercent
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dyDp = (dragStartY - ev.rawY) / density
+                        val nextScale = (startScale + (dyDp * 0.45f).toInt()).coerceIn(80, 135)
+                        if (nextScale != settings.heightScalePercent) {
+                            settings = settings.copy(heightScalePercent = nextScale)
+                            text = "══ Drag ↕ $nextScale% ══"
+                            refreshKeyboardUi()
+                            keyboardView?.requestLayout()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val finalScale = settings.heightScalePercent
+                        serviceScope.launch { prefsRepo.updateInt(NoxPreferencesRepository.Keys.HEIGHT_SCALE, finalScale) }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        resizeLabelView = dragHandle
+
+        val doneBtn = TextView(this).apply {
+            text = "✓ Done"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((14 * density).toInt(), (5 * density).toInt(), (14 * density).toInt(), (5 * density).toInt())
+            setOnClickListener {
+                onKeyFeedback(true)
+                resizeMode = false
+                applyKeyboardLayoutMode()
+            }
+        }
+
+        bar.addView(resetBtn)
+        bar.addView(dragHandle)
+        bar.addView(doneBtn)
+        return bar
+    }
+
+    private fun buildFloatingHandleBar(density: Float): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding((12 * density).toInt(), (4 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (36 * density).toInt())
+        }
+
+        val dragZone = TextView(this).apply {
+            text = "━━━━━━"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            var startRawX = 0f
+            var startRawY = 0f
+            var initX = 0f
+            var initY = 0f
+            setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startRawX = ev.rawX
+                        startRawY = ev.rawY
+                        initX = floatOffsetX
+                        initY = floatOffsetY
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val maxDx = (resources.displayMetrics.widthPixels * 0.08f)
+                        val maxUp = (140f * density)
+                        floatOffsetX = (initX + (ev.rawX - startRawX)).coerceIn(-maxDx, maxDx)
+                        floatOffsetY = (initY + (ev.rawY - startRawY)).coerceIn(-maxUp, 0f)
+                        keyboardColumn?.translationX = floatOffsetX
+                        keyboardColumn?.translationY = floatOffsetY
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+
+        val dockBtn = TextView(this).apply {
+            text = "Dock"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((12 * density).toInt(), (4 * density).toInt(), (12 * density).toInt(), (4 * density).toInt())
+            setOnClickListener {
+                onKeyFeedback(true)
+                floatingMode = false
+                floatOffsetX = 0f
+                floatOffsetY = 0f
+                applyKeyboardLayoutMode()
+            }
+        }
+
+        bar.addView(dragZone)
+        bar.addView(dockBtn)
+        return bar
+    }
+
+    private fun rebuildOneHandSideDock() {
+        val dock = oneHandSideDock ?: return
+        val density = resources.displayMetrics.density
+        dock.removeAllViews()
+
+        fun makeDockCircle(icon: String, onClick: () -> Unit): TextView {
+            val sz = (42 * density).toInt()
+            return TextView(this).apply {
+                text = icon
+                gravity = Gravity.CENTER
+                setTextColor(palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(palette.functionalKeyBg)
+                }
+                layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                    topMargin = (8 * density).toInt()
+                    bottomMargin = (8 * density).toInt()
+                }
+                setOnClickListener {
+                    onKeyFeedback(true)
+                    onClick()
+                }
+            }
+        }
+
+        // 1. Flip left <-> right side
+        dock.addView(makeDockCircle(if (oneHandedRightSide) "◀" else "▶") {
+            oneHandedRightSide = !oneHandedRightSide
+            applyKeyboardLayoutMode()
+        })
+        // 2. Expand back to full width
+        dock.addView(makeDockCircle("⤢") {
+            oneHandedMode = false
+            applyKeyboardLayoutMode()
+        })
+        // 3. Open interactive Resize
+        dock.addView(makeDockCircle("⇕") {
+            resizeMode = !resizeMode
+            applyKeyboardLayoutMode()
+        })
     }
 
     private fun getSystemNavBarHeightPx(): Int {
@@ -625,8 +871,8 @@ class NoxInputMethodService : InputMethodService(),
         onKeyFeedback(true)
         oneHandedMode = !oneHandedMode
         if (oneHandedMode) floatingMode = false
-        applyKeyboardLayoutMode()
         openPanel(ToolPanelType.NONE)
+        applyKeyboardLayoutMode()
         topStrip?.showStatusPill(if (oneHandedMode) "One-handed: ON" else "One-handed: OFF")
     }
 
@@ -634,40 +880,50 @@ class NoxInputMethodService : InputMethodService(),
         onKeyFeedback(true)
         floatingMode = !floatingMode
         if (floatingMode) oneHandedMode = false
-        applyKeyboardLayoutMode()
+        floatOffsetX = 0f
+        floatOffsetY = 0f
         openPanel(ToolPanelType.NONE)
-        topStrip?.showStatusPill(if (floatingMode) "Floating: ON" else "Floating: OFF")
+        applyKeyboardLayoutMode()
+        topStrip?.showStatusPill(if (floatingMode) "Floating: Drag bottom bar" else "Docked")
     }
 
     override fun onCycleResize() {
         onKeyFeedback(true)
-        val nextScale = when {
-            settings.heightScalePercent < 95 -> 100
-            settings.heightScalePercent < 110 -> 115
-            settings.heightScalePercent < 122 -> 125
-            else -> 90
-        }
-        settings = settings.copy(heightScalePercent = nextScale)
+        resizeMode = !resizeMode
         openPanel(ToolPanelType.NONE)
-        refreshKeyboardUi()
-        keyboardView?.requestLayout()
-        rootContainer?.requestLayout()
-        topStrip?.showStatusPill("Height: $nextScale%")
-        serviceScope.launch {
-            prefsRepo.updateInt(NoxPreferencesRepository.Keys.HEIGHT_SCALE, nextScale)
-        }
+        applyKeyboardLayoutMode()
     }
 
     override fun onUndo() {
         onKeyFeedback(true)
         val ic = currentInputConnection
         if (ic != null) {
-            val now = android.os.SystemClock.uptimeMillis()
-            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
-            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+            if (lastCommittedWord.isNotEmpty()) {
+                val before = ic.getTextBeforeCursor(lastCommittedWord.length + 1, 0)?.toString().orEmpty()
+                if (before.endsWith("$lastCommittedWord ")) {
+                    ic.deleteSurroundingText(lastCommittedWord.length + 1, 0)
+                    lastCommittedWord = ""
+                } else if (before.endsWith(lastCommittedWord)) {
+                    ic.deleteSurroundingText(lastCommittedWord.length, 0)
+                    lastCommittedWord = ""
+                } else {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+                    ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+                }
+            } else {
+                val now = android.os.SystemClock.uptimeMillis()
+                ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+                ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+            }
         }
         openPanel(ToolPanelType.NONE)
         topStrip?.showStatusPill("Undo")
+    }
+
+    override fun onDeleteBackward() {
+        onKeyFeedback(true)
+        onAction(KeyAction.BACKSPACE)
     }
 
     override fun onShareApp() {
@@ -693,30 +949,72 @@ class NoxInputMethodService : InputMethodService(),
     }
 
     private fun applyKeyboardLayoutMode() {
-        val kb = keyboardView ?: return
+        val row = oneHandRow ?: return
+        val dock = oneHandSideDock ?: return
+        val col = keyboardColumn ?: return
+        val rBar = resizeTopBar ?: return
+        val fBar = floatingHandleBar ?: return
         val density = resources.displayMetrics.density
-        val lp = kb.layoutParams as? LinearLayout.LayoutParams ?: return
         val screenW = resources.displayMetrics.widthPixels
-        when {
-            oneHandedMode -> {
-                lp.width = (screenW * 0.82f).toInt()
-                lp.gravity = Gravity.END
-                lp.setMargins(0, 0, (6 * density).toInt(), 0)
+
+        // 1. One-handed side dock positioning (Left or Right)
+        row.removeAllViews()
+        if (oneHandedMode) {
+            dock.visibility = View.VISIBLE
+            rebuildOneHandSideDock()
+            if (oneHandedRightSide) {
+                row.addView(dock)
+                row.addView(col)
+            } else {
+                row.addView(col)
+                row.addView(dock)
             }
-            floatingMode -> {
-                lp.width = (screenW * 0.88f).toInt()
-                lp.gravity = Gravity.CENTER_HORIZONTAL
-                lp.setMargins(0, 0, 0, (12 * density).toInt())
+        } else {
+            dock.visibility = View.GONE
+            row.addView(dock)
+            row.addView(col)
+        }
+
+        // 2. Floating mode card styling + bottom drag handle
+        val colLp = col.layoutParams as LinearLayout.LayoutParams
+        if (floatingMode) {
+            colLp.width = (screenW * 0.88f).toInt()
+            colLp.weight = 0f
+            row.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+            fBar.visibility = View.VISIBLE
+            col.translationX = floatOffsetX
+            col.translationY = floatOffsetY
+            col.background = GradientDrawable().apply {
+                setColor(palette.keyboardBg)
+                cornerRadius = 18f * density
+                setStroke((1.5f * density).toInt(), palette.actionKeyBg)
             }
-            else -> {
-                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-                lp.gravity = Gravity.CENTER_HORIZONTAL
-                lp.setMargins(0, 0, 0, 0)
+            col.clipToOutline = true
+        } else {
+            colLp.width = 0
+            colLp.weight = 1f
+            row.gravity = Gravity.BOTTOM
+            fBar.visibility = View.GONE
+            col.translationX = 0f
+            col.translationY = 0f
+            col.clipToOutline = false
+            col.background = if (resizeMode) {
+                GradientDrawable().apply {
+                    setColor(palette.keyboardBg)
+                    setStroke((2.2f * density).toInt(), palette.actionKeyBg)
+                }
+            } else {
+                null
             }
         }
-        kb.layoutParams = lp
-        kb.requestLayout()
-        kb.invalidate()
+        col.layoutParams = colLp
+
+        // 3. Interactive Resize top drag bar
+        rBar.visibility = if (resizeMode) View.VISIBLE else View.GONE
+        resizeLabelView?.text = "══ Drag ↕ ${settings.heightScalePercent}% ══"
+
+        col.requestLayout()
+        keyboardView?.requestLayout()
         rootContainer?.requestLayout()
     }
 
@@ -996,9 +1294,39 @@ class NoxInputMethodService : InputMethodService(),
             }
         }
         rootContainer?.apply {
-            setBackgroundColor(palette.keyboardBg)
+            setBackgroundColor(if (floatingMode) 0x00000000 else palette.keyboardBg)
             clipToOutline = false
         }
+        resizeTopBar?.apply {
+            setBackgroundColor(palette.topBarBg)
+            (getChildAt(0) as? TextView)?.apply {
+                setTextColor(palette.keyText)
+                background = GradientDrawable().apply {
+                    setColor(palette.functionalKeyBg)
+                    cornerRadius = 14f * resources.displayMetrics.density
+                }
+            }
+            (getChildAt(1) as? TextView)?.setTextColor(palette.actionKeyBg)
+            (getChildAt(2) as? TextView)?.apply {
+                setTextColor(palette.actionKeyText)
+                background = GradientDrawable().apply {
+                    setColor(palette.actionKeyBg)
+                    cornerRadius = 14f * resources.displayMetrics.density
+                }
+            }
+        }
+        floatingHandleBar?.apply {
+            setBackgroundColor(palette.topBarBg)
+            (getChildAt(0) as? TextView)?.setTextColor(palette.hintText)
+            (getChildAt(1) as? TextView)?.apply {
+                setTextColor(palette.actionKeyText)
+                background = GradientDrawable().apply {
+                    setColor(palette.actionKeyBg)
+                    cornerRadius = 14f * resources.displayMetrics.density
+                }
+            }
+        }
+        rebuildOneHandSideDock()
         @Suppress("DEPRECATION")
         runCatching { window?.window?.navigationBarColor = palette.keyboardBg }
         topStrip?.applyTheme(palette, activePanel)
@@ -1074,9 +1402,39 @@ class NoxInputMethodService : InputMethodService(),
             actionLabel = editorActionLabel
         )
         rootContainer?.apply {
-            setBackgroundColor(palette.keyboardBg)
+            setBackgroundColor(if (floatingMode) 0x00000000 else palette.keyboardBg)
             clipToOutline = false
         }
+        resizeTopBar?.apply {
+            setBackgroundColor(palette.topBarBg)
+            (getChildAt(0) as? TextView)?.apply {
+                setTextColor(palette.keyText)
+                background = GradientDrawable().apply {
+                    setColor(palette.functionalKeyBg)
+                    cornerRadius = 14f * resources.displayMetrics.density
+                }
+            }
+            (getChildAt(1) as? TextView)?.setTextColor(palette.actionKeyBg)
+            (getChildAt(2) as? TextView)?.apply {
+                setTextColor(palette.actionKeyText)
+                background = GradientDrawable().apply {
+                    setColor(palette.actionKeyBg)
+                    cornerRadius = 14f * resources.displayMetrics.density
+                }
+            }
+        }
+        floatingHandleBar?.apply {
+            setBackgroundColor(palette.topBarBg)
+            (getChildAt(0) as? TextView)?.setTextColor(palette.hintText)
+            (getChildAt(1) as? TextView)?.apply {
+                setTextColor(palette.actionKeyText)
+                background = GradientDrawable().apply {
+                    setColor(palette.actionKeyBg)
+                    cornerRadius = 14f * resources.displayMetrics.density
+                }
+            }
+        }
+        rebuildOneHandSideDock()
         @Suppress("DEPRECATION")
         runCatching { window?.window?.navigationBarColor = palette.keyboardBg }
         topStrip?.applyTheme(palette, activePanel)
