@@ -39,12 +39,16 @@ import com.nox.keyboard.data.UserDictionaryStore
 enum class AppScreen {
     ONBOARDING,
     HOME,
-    LANGUAGES,
     THEMES,
+    CUSTOMIZE,
     FONTS,
-    PREFERENCES,
+    SETTINGS,
+    LANGUAGES,
     SMART_TYPING,
-    CLIPBOARD_PRIVACY
+    CLIPBOARD_SETTINGS,
+    PREFERENCES,
+    PRIVACY,
+    ABOUT
 }
 
 class MainActivity : ComponentActivity() {
@@ -60,6 +64,8 @@ class MainActivity : ComponentActivity() {
         userDictStore = UserDictionaryStore(this)
         clipboardStore = ClipboardStore(this)
 
+        val initialScreen = if (intent?.getStringExtra("start_screen") == "themes") AppScreen.THEMES else AppScreen.HOME
+
         setContent {
             NoxAppTheme {
                 Surface(
@@ -69,7 +75,8 @@ class MainActivity : ComponentActivity() {
                     NoxCompanionRoot(
                         prefsRepo = prefsRepo,
                         userDictStore = userDictStore,
-                        clipboardStore = clipboardStore
+                        clipboardStore = clipboardStore,
+                        initialScreen = initialScreen
                     )
                 }
             }
@@ -113,7 +120,8 @@ private fun NoxAppTheme(content: @Composable () -> Unit) {
 private fun NoxCompanionRoot(
     prefsRepo: NoxPreferencesRepository,
     userDictStore: UserDictionaryStore,
-    clipboardStore: ClipboardStore
+    clipboardStore: ClipboardStore,
+    initialScreen: AppScreen = AppScreen.HOME
 ) {
     val context = LocalContext.current
     val settings by prefsRepo.settingsFlow.collectAsState(initial = NoxSettings())
@@ -135,11 +143,20 @@ private fun NoxCompanionRoot(
     }
 
     var currentScreen by remember {
-        mutableStateOf(AppScreen.HOME)
+        mutableStateOf(initialScreen)
     }
 
+    val settingsSubScreens = setOf(
+        AppScreen.LANGUAGES,
+        AppScreen.SMART_TYPING,
+        AppScreen.CLIPBOARD_SETTINGS,
+        AppScreen.PREFERENCES,
+        AppScreen.PRIVACY,
+        AppScreen.ABOUT
+    )
+
     BackHandler(enabled = currentScreen != AppScreen.HOME && currentScreen != AppScreen.ONBOARDING) {
-        currentScreen = AppScreen.HOME
+        currentScreen = if (currentScreen in settingsSubScreens) AppScreen.SETTINGS else AppScreen.HOME
     }
 
     when (currentScreen) {
@@ -160,14 +177,14 @@ private fun NoxCompanionRoot(
             onNavigate = { currentScreen = it }
         )
 
-        AppScreen.LANGUAGES -> LanguagesScreen(
+        AppScreen.THEMES -> ThemeStudioScreen(
             settings = settings,
             prefsRepo = prefsRepo,
             onBack = { currentScreen = AppScreen.HOME },
             onNavigate = { currentScreen = it }
         )
 
-        AppScreen.THEMES -> ThemeStudioScreen(
+        AppScreen.CUSTOMIZE -> CustomizeKeyboardScreen(
             settings = settings,
             prefsRepo = prefsRepo,
             onBack = { currentScreen = AppScreen.HOME },
@@ -181,10 +198,16 @@ private fun NoxCompanionRoot(
             onNavigate = { currentScreen = it }
         )
 
-        AppScreen.PREFERENCES -> PreferencesScreen(
+        AppScreen.SETTINGS -> SettingsHubScreen(
+            settings = settings,
+            onBack = { currentScreen = AppScreen.HOME },
+            onNavigate = { currentScreen = it }
+        )
+
+        AppScreen.LANGUAGES -> LanguagesScreen(
             settings = settings,
             prefsRepo = prefsRepo,
-            onBack = { currentScreen = AppScreen.HOME },
+            onBack = { currentScreen = AppScreen.SETTINGS },
             onNavigate = { currentScreen = it }
         )
 
@@ -192,16 +215,34 @@ private fun NoxCompanionRoot(
             settings = settings,
             prefsRepo = prefsRepo,
             userDictStore = userDictStore,
-            onBack = { currentScreen = AppScreen.HOME },
+            onBack = { currentScreen = AppScreen.SETTINGS },
             onNavigate = { currentScreen = it }
         )
 
-        AppScreen.CLIPBOARD_PRIVACY -> ClipboardPrivacyScreen(
+        AppScreen.CLIPBOARD_SETTINGS -> ClipboardSettingsScreen(
             settings = settings,
             prefsRepo = prefsRepo,
             clipboardStore = clipboardStore,
+            onBack = { currentScreen = AppScreen.SETTINGS },
+            onNavigate = { currentScreen = it }
+        )
+
+        AppScreen.PREFERENCES -> PreferencesScreen(
+            settings = settings,
+            prefsRepo = prefsRepo,
+            onBack = { currentScreen = AppScreen.SETTINGS },
+            onNavigate = { currentScreen = it }
+        )
+
+        AppScreen.PRIVACY -> PrivacyScreen(
+            clipboardStore = clipboardStore,
             userDictStore = userDictStore,
-            onBack = { currentScreen = AppScreen.HOME },
+            onBack = { currentScreen = AppScreen.SETTINGS },
+            onNavigate = { currentScreen = it }
+        )
+
+        AppScreen.ABOUT -> AboutScreen(
+            onBack = { currentScreen = AppScreen.SETTINGS },
             onNavigate = { currentScreen = it }
         )
     }

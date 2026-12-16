@@ -1,19 +1,22 @@
-# Nox Keyboard — Release Notes (v1.0.3)
+# Nox Keyboard — Release Notes (v1.0.4)
 
 **Application:** Nox Keyboard  
 **Package Name:** `com.nox.keyboard`  
-**Version:** `1.0.3` (`versionCode = 8`)
+**Version:** `1.0.4` (`versionCode = 9`)
 
 ---
 
 ## Added
-- **3 New Real Keyboard Themes (`Midnight`, `Lavender`, `Forest`):** Added matching native IME palettes in `NoxThemePalette.kt` alongside `Ocean`, `Ridmik Dark`, `Classic Light`, `AMOLED`, `Nox Teal`, `Material You`, and `Custom`.
-- **Visual Mini-Keyboard Theme Preview Grid:** Each theme card inside Theme Studio now renders a real mini QWERTY keyboard preview in its exact palette with a glowing cyan-purple selection border and blue checkmark badge.
+- **Dedicated `CustomizeKeyboardScreen` (`Customize` Tab):** Live interactive keyboard preview with direct controls for Keyboard Height, Key Borders, Number Row, Corner Hint Labels, Key Popup, Spacebar Swipe Action, Custom Accent Colors, and Gallery Photo Background.
+- **Modular Settings Hub (`SettingsHubScreen`):** Split `Settings` into 6 separate clickable pastel pill rows (`Languages & Layouts`, `Smart Typing & Dictionary`, `Clipboard`, `Sound & Vibration`, `Privacy & Security`, `About Nox Keyboard`), each opening its own dedicated inner settings page.
+- **3-Page Pill-Shaped Four-Square (`⊞`) Keyboard Menu:** Full-pill 2-column cards with bottom pagination dots (`• • •`) and edit (`✎`) button:
+  - Page 1: `Emoji ›`, `One-handed`, `Text editing ›`, `Share Nox`, `Resize`, `Floating`
+  - Page 2: `Undo`, `Next language`, `Clipboard ›`, `Sticker ›`, `Symbols ›`, `Voice ›`
+  - Page 3: `Theme ›` (deep-links directly to Theme Studio)
 
 ## Updated
-- **Dark Glowing Theme Studio Redesign (`ThemeStudioScreen`):** Rebuilt Theme Studio to match the uploaded reference—deep midnight-indigo canvas, `Customize Your Keyboard` glass hero card with 3D palette & magic wand graphics, 4 horizontal pill filter tabs (`Themes`, `Colors`, `Fonts`, `Key Style`), `Choose Theme` 2×2 visual grid with `See All`, live `Key Preview` card with purple toggle switch, and full-width magenta-indigo-cyan **`✓ Apply Theme`** pill button.
-- **Floating 5-Tab Glowing Glass Bottom Navigation Bar (`NoxBottomBar`):** Upgraded the bottom navigation bar across the entire app to a floating dark-navy translucent pill dock with glowing blue/violet rim and 5 tabs (`Home`, `Themes`, `Customize`, `Fonts`, `Settings`) featuring a glowing purple active pillar and neon magenta bottom highlight bar.
-- **Version Metadata:** Incremented version to `1.0.3` (`versionCode = 8`).
+- **Clean 5-Icon Keyboard Top Toolbar (`TopStripView`):** Refined top strip to `⊞` (turns into tinted circular `✕` when a panel is open), `⚙` Settings, `文A` Language Switch, `📋` Clipboard, and circular `🎤` Microphone.
+- **Version Metadata:** Incremented version to `1.0.4` (`versionCode = 9`).
 
 ## Fixed
-- **Direct Fonts Tab Access:** Added dedicated `Aa Fonts` tab in the 5-tab floating navigation bar for one-tap access from any screen.
+- **Removed Shadow Board Behind Bottom Navigation Bar:** Removed elevation `.shadow(...)` from `NoxBottomBar` so the floating 5-tab glowing glass dock sits cleanly without a dark shadow box behind it.

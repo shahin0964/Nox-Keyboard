@@ -188,7 +188,7 @@ fun SettingsHomeScreen(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.16f))
-                                .clickable { onNavigate(AppScreen.CLIPBOARD_PRIVACY) },
+                                .clickable { onNavigate(AppScreen.SETTINGS) },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -383,7 +383,7 @@ fun SettingsHomeScreen(
                         badgeColor = Color(0xFFB3DBFF),
                         iconTint = Color(0xFF2563EB),
                         icon = Icons.Rounded.AutoFixHigh,
-                        onClick = { onNavigate(AppScreen.LANGUAGES) }
+                        onClick = { onNavigate(AppScreen.CUSTOMIZE) }
                     )
                 }
 

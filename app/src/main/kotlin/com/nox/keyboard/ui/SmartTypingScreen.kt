@@ -65,22 +65,6 @@ fun SmartTypingScreen(
         activeTab = AppScreen.SMART_TYPING,
         onSelectTab = onNavigate
     ) {
-        // Quick shortcut pills to Languages & Sound/Preferences
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            NoxPillChip(
-                label = "🌐 Languages",
-                selected = false,
-                onClick = { onNavigate(AppScreen.LANGUAGES) },
-                modifier = Modifier.weight(1f)
-            )
-            NoxPillChip(
-                label = "🎛 Height & Sound",
-                selected = false,
-                onClick = { onNavigate(AppScreen.PREFERENCES) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
         NoxPillToggleCard(
             title = "Suggestion Strip",
             subtitle = "Show Bengali phonetic & English candidates",

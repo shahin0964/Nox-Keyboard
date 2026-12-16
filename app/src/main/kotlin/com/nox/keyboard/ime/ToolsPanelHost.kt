@@ -32,6 +32,13 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         fun onSwitchLayout(layout: KeyboardLayoutId)
         fun onSelectPanel(panel: ToolPanelType)
         fun onOpenSettings()
+        fun onOpenThemes()
+        fun onToggleOneHanded()
+        fun onToggleFloating()
+        fun onCycleResize()
+        fun onUndo()
+        fun onShareApp()
+        fun onOpenSymbols()
         fun onToggleClipboardPin(id: Long)
         fun onDeleteClipboardItem(id: Long)
         fun onClearClipboard()
@@ -47,6 +54,9 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     private var palette: NoxThemePalette = NoxThemeCatalog.classicDark
     private var selectedEmojiCategory = 0
     private var selectingMode = false
+    private var menuPage = 0 // 0, 1, 2
+    private var oneHandedActive = false
+    private var floatingActive = false
 
     private val emojiCategories = listOf(
         "😀" to listOf(
@@ -84,108 +94,174 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         layoutParams = lp
     }
 
-    fun showMenu(newPalette: NoxThemePalette, activeLayout: KeyboardLayoutId) {
+    fun showMenu(
+        newPalette: NoxThemePalette,
+        activeLayout: KeyboardLayoutId,
+        isOneHanded: Boolean = oneHandedActive,
+        isFloating: Boolean = floatingActive
+    ) {
         palette = newPalette
+        oneHandedActive = isOneHanded
+        floatingActive = isFloating
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 
-        val scroll = ScrollView(context).apply {
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        }
-        val container = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
-        }
-
-        // Quick Language Switcher row
-        val langTitle = TextView(context).apply {
-            text = "Active Layout"
-            setTextColor(palette.hintText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(4, 0, 4, (6 * density).toInt())
-        }
-        container.addView(langTitle)
-
-        val langRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        }
-        KeyboardLayoutId.entries.forEach { layout ->
-            val selected = layout == activeLayout
-            val chip = TextView(context).apply {
-                text = layout.spaceLabel
-                gravity = Gravity.CENTER
-                setTextColor(if (selected) palette.actionKeyText else palette.keyText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
-                background = GradientDrawable().apply {
-                    setColor(if (selected) palette.actionKeyBg else palette.keyBg)
-                    cornerRadius = 18f * density
-                }
-                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = (6 * density).toInt()
-                }
-                setOnClickListener {
-                    listener?.onSwitchLayout(layout)
-                    listener?.onSelectPanel(ToolPanelType.NONE)
-                }
-            }
-            langRow.addView(chip)
-        }
-        container.addView(langRow)
-
-        // 2-column tool pills
-        val grid = GridLayout(context).apply {
-            columnCount = 2
-            useDefaultMargins = true
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = (10 * density).toInt()
-            }
-        }
-
-        val tools = listOf(
-            Triple("😀", "Emoji & Kaomoji") { listener?.onSelectPanel(ToolPanelType.EMOJI) },
-            Triple("📋", "Clipboard") { listener?.onSelectPanel(ToolPanelType.CLIPBOARD) },
-            Triple("↔", "Text Editing") { listener?.onSelectPanel(ToolPanelType.TEXT_EDIT) },
-            Triple("🎤", "Voice Typing") { listener?.onSelectPanel(ToolPanelType.VOICE) },
-            Triple("⚙", "Settings & Themes") { listener?.onOpenSettings() },
-            Triple("⌨", "Back to Keyboard") { listener?.onSelectPanel(ToolPanelType.NONE) }
+        data class MenuPill(
+            val icon: String,
+            val label: String,
+            val hasChevron: Boolean = false,
+            val highlighted: Boolean = false,
+            val onClick: () -> Unit
         )
 
-        tools.forEach { (icon, title, onClick) ->
+        val pages: List<List<MenuPill>> = listOf(
+            // Page 1 (Image 6)
+            listOf(
+                MenuPill("😀", "Emoji", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.EMOJI) },
+                MenuPill("📱", "One-handed", highlighted = oneHandedActive) { listener?.onToggleOneHanded() },
+                MenuPill("↔", "Text editing", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.TEXT_EDIT) },
+                MenuPill("↗", "Share Nox") { listener?.onShareApp() },
+                MenuPill("⤢", "Resize") { listener?.onCycleResize() },
+                MenuPill("⌨", "Floating", highlighted = floatingActive) { listener?.onToggleFloating() }
+            ),
+            // Page 2 (Images 4 & 5)
+            listOf(
+                MenuPill("↶", "Undo") { listener?.onUndo() },
+                MenuPill("🌐", "Next language") {
+                    val all = KeyboardLayoutId.entries
+                    val next = all[(all.indexOf(activeLayout) + 1) % all.size]
+                    listener?.onSwitchLayout(next)
+                    listener?.onSelectPanel(ToolPanelType.NONE)
+                },
+                MenuPill("📋", "Clipboard", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.CLIPBOARD) },
+                MenuPill("✨", "Sticker", hasChevron = true) {
+                    selectedEmojiCategory = emojiCategories.lastIndex
+                    listener?.onSelectPanel(ToolPanelType.EMOJI)
+                },
+                MenuPill("#", "Symbols", hasChevron = true) { listener?.onOpenSymbols() },
+                MenuPill("🎤", "Voice", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.VOICE) }
+            ),
+            // Page 3 (Image 3)
+            listOf(
+                MenuPill("🎨", "Theme", hasChevron = true) { listener?.onOpenThemes() }
+            )
+        )
+
+        val currentPage = menuPage.coerceIn(0, pages.lastIndex)
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+        }
+
+        // 2-column pill grid (fills upper space)
+        val grid = GridLayout(context).apply {
+            columnCount = 2
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+
+        val items = pages[currentPage]
+        items.forEach { pill ->
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding((12 * density).toInt(), (11 * density).toInt(), (12 * density).toInt(), (11 * density).toInt())
+                setPadding((16 * density).toInt(), (14 * density).toInt(), (14 * density).toInt(), (14 * density).toInt())
                 background = GradientDrawable().apply {
-                    setColor(palette.keyBg)
-                    cornerRadius = 14f * density
+                    setColor(if (pill.highlighted) palette.actionKeyBg else palette.keyBg)
+                    cornerRadius = 28f * density
                 }
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = 0
                     height = LayoutParams.WRAP_CONTENT
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                    setMargins((5 * density).toInt(), (5 * density).toInt(), (5 * density).toInt(), (5 * density).toInt())
                 }
-                setOnClickListener { onClick() }
+                setOnClickListener { pill.onClick() }
             }
+            val fg = if (pill.highlighted) palette.actionKeyText else palette.keyText
             card.addView(TextView(context).apply {
-                text = icon
+                text = pill.icon
+                setTextColor(fg)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                setPadding(0, 0, (8 * density).toInt(), 0)
+                setPadding(0, 0, (10 * density).toInt(), 0)
             })
             card.addView(TextView(context).apply {
-                text = title
-                setTextColor(palette.keyText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                text = pill.label
+                setTextColor(fg)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
             })
+            if (pill.hasChevron) {
+                card.addView(TextView(context).apply {
+                    text = "›"
+                    setTextColor(fg)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                })
+            }
             grid.addView(card)
         }
-        container.addView(grid)
-        scroll.addView(container)
-        addView(scroll)
+        // Keep single-item Page 3 aligned to left column like Image 3
+        if (items.size == 1) {
+            grid.addView(View(context).apply {
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = 1
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                }
+            })
+        }
+        root.addView(grid)
+
+        // Bottom Footer: Centered 3 Pagination Dots (• • •) + Outlined Pill Edit (✎) button
+        val footer = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (42 * density).toInt())
+        }
+
+        val dotsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.CENTER)
+        }
+        for (p in pages.indices) {
+            val dotSize = (if (p == currentPage) 9 else 7) * density
+            val dotWrap = FrameLayout(context).apply {
+                setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                setOnClickListener {
+                    menuPage = p
+                    showMenu(palette, activeLayout, oneHandedActive, floatingActive)
+                }
+            }
+            dotWrap.addView(View(context).apply {
+                layoutParams = LayoutParams(dotSize.toInt(), dotSize.toInt(), Gravity.CENTER)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (p == currentPage) palette.keyText else palette.hintText)
+                }
+            })
+            dotsRow.addView(dotWrap)
+        }
+        footer.addView(dotsRow)
+
+        val editBtn = TextView(context).apply {
+            text = "✎"
+            gravity = Gravity.CENTER
+            setTextColor(palette.keyText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            layoutParams = LayoutParams((64 * density).toInt(), (34 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL)
+            background = GradientDrawable().apply {
+                setColor(0x00000000)
+                cornerRadius = 17f * density
+                setStroke((1.5f * density).toInt(), palette.hintText)
+            }
+            setOnClickListener { listener?.onOpenSettings() }
+        }
+        footer.addView(editBtn)
+
+        root.addView(footer)
+        addView(root)
     }
 
     fun showEmoji(newPalette: NoxThemePalette) {

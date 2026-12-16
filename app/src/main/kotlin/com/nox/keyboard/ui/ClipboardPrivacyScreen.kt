@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,24 +45,105 @@ import com.nox.keyboard.data.NoxSettings
 import com.nox.keyboard.data.UserDictionaryStore
 import kotlinx.coroutines.launch
 
+/**
+ * Clean Settings Hub — every category is a separate clickable pastel pill row
+ * that opens its own dedicated inner settings page.
+ */
 @Composable
-fun ClipboardPrivacyScreen(
+fun SettingsHubScreen(
+    settings: NoxSettings,
+    onBack: () -> Unit,
+    onNavigate: (AppScreen) -> Unit
+) {
+    NoxSubScreenScaffold(
+        title = "Settings",
+        subtitle = "Tap any option to configure",
+        headerIcon = Icons.Rounded.Settings,
+        onBack = onBack,
+        activeTab = AppScreen.SETTINGS,
+        onSelectTab = onNavigate
+    ) {
+        NoxNavPillRow(
+            title = "Languages & Layouts",
+            subtitle = settings.enabledLayouts().joinToString(" • ") { it.spaceLabel },
+            gradientColors = NoxPalette.Sky,
+            badgeColor = Color(0xFFB3DBFF),
+            iconTint = Color(0xFF1D4ED8),
+            icon = Icons.Rounded.Translate,
+            onClick = { onNavigate(AppScreen.LANGUAGES) }
+        )
+
+        NoxNavPillRow(
+            title = "Smart Typing & Dictionary",
+            subtitle = "Suggestions, auto-cap, predictions & personal words",
+            gradientColors = NoxPalette.Lavender,
+            badgeColor = Color(0xFFDAB6FC),
+            iconTint = Color(0xFF7E22CE),
+            icon = Icons.Rounded.AutoAwesome,
+            onClick = { onNavigate(AppScreen.SMART_TYPING) }
+        )
+
+        NoxNavPillRow(
+            title = "Clipboard",
+            subtitle = if (settings.clipboardEnabled) "History On • Auto-delete ${settings.clipboardRetentionHours}h" else "Clipboard history disabled",
+            gradientColors = NoxPalette.Mint,
+            badgeColor = Color(0xFFA7ECCB),
+            iconTint = Color(0xFF15803D),
+            icon = Icons.Rounded.ContentPaste,
+            onClick = { onNavigate(AppScreen.CLIPBOARD_SETTINGS) }
+        )
+
+        NoxNavPillRow(
+            title = "Sound & Vibration",
+            subtitle = "Haptic strength, keypress sound & long-press delay",
+            gradientColors = NoxPalette.Peach,
+            badgeColor = Color(0xFFFFD0B0),
+            iconTint = Color(0xFFEA580C),
+            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+            onClick = { onNavigate(AppScreen.PREFERENCES) }
+        )
+
+        NoxNavPillRow(
+            title = "Privacy & Security",
+            subtitle = "100% offline guarantee & clear local data",
+            gradientColors = NoxPalette.Rose,
+            badgeColor = Color(0xFFF9A8D4),
+            iconTint = Color(0xFFBE185D),
+            icon = Icons.Rounded.Shield,
+            onClick = { onNavigate(AppScreen.PRIVACY) }
+        )
+
+        NoxNavPillRow(
+            title = "About Nox Keyboard",
+            subtitle = "Version ${BuildConfig.VERSION_NAME} • com.nox.keyboard",
+            gradientColors = NoxPalette.SoftWhite,
+            badgeColor = Color(0xFFE0E7FF),
+            iconTint = Color(0xFF4F46E5),
+            icon = Icons.Rounded.Info,
+            onClick = { onNavigate(AppScreen.ABOUT) }
+        )
+
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+fun ClipboardSettingsScreen(
     settings: NoxSettings,
     prefsRepo: NoxPreferencesRepository,
     clipboardStore: ClipboardStore,
-    userDictStore: UserDictionaryStore,
     onBack: () -> Unit,
     onNavigate: (AppScreen) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var statusBanner by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf("") }
 
     NoxSubScreenScaffold(
-        title = "Settings & Privacy",
-        subtitle = "Clipboard, offline security & app info",
-        headerIcon = Icons.Rounded.Settings,
+        title = "Clipboard",
+        subtitle = "Local clipboard history & retention",
+        headerIcon = Icons.Rounded.ContentPaste,
         onBack = onBack,
-        activeTab = AppScreen.CLIPBOARD_PRIVACY,
+        activeTab = AppScreen.CLIPBOARD_SETTINGS,
         onSelectTab = onNavigate
     ) {
         NoxPillToggleCard(
@@ -90,17 +174,58 @@ fun ClipboardPrivacyScreen(
             }
         }
 
-        // Glowing Indigo-Purple Privacy Guarantee Card
-        NoxSectionTitle("Privacy Guarantee", Icons.Rounded.Shield, Color(0xFF6D28D9))
+        NoxPastelCard(gradientColors = NoxPalette.Peach) {
+            Text("Manage Saved Clips", color = NoxPalette.TextDark, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Pinned items stay safe until you unpin or clear all clips.",
+                color = NoxPalette.TextMuted,
+                fontSize = 12.5.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            NoxGradientPillButton(
+                text = "Clear All Clipboard History",
+                onClick = {
+                    clipboardStore.clearAll()
+                    notice = "Clipboard history cleared."
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (notice.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(notice, color = NoxPalette.AccentPurple, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun PrivacyScreen(
+    clipboardStore: ClipboardStore,
+    userDictStore: UserDictionaryStore,
+    onBack: () -> Unit,
+    onNavigate: (AppScreen) -> Unit
+) {
+    var statusBanner by remember { mutableStateOf("") }
+
+    NoxSubScreenScaffold(
+        title = "Privacy & Security",
+        subtitle = "100% offline local-first protection",
+        headerIcon = Icons.Rounded.Shield,
+        onBack = onBack,
+        activeTab = AppScreen.PRIVACY,
+        onSelectTab = onNavigate
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(8.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x446D28D9), spotColor = Color(0x446D28D9))
                 .clip(RoundedCornerShape(22.dp))
                 .background(NoxPalette.ProBannerGradient)
-                .padding(16.dp)
+                .padding(18.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Privacy Guarantee", color = Color(0xFF67E8F9), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                 listOf(
                     "100% offline typing engine — zero internet permission",
                     "Zero keystroke logging, zero ad SDKs, zero trackers",
@@ -112,49 +237,77 @@ fun ClipboardPrivacyScreen(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
                             tint = Color(0xFF67E8F9),
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text(line, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.width(10.dp))
+                        Text(line, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
-                }
-
-                Spacer(Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    NoxPillChip(
-                        label = "Clear Clipboard",
-                        selected = false,
-                        onClick = {
-                            clipboardStore.clearAll()
-                            statusBanner = "Clipboard history cleared."
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    NoxPillChip(
-                        label = "Clear Dictionary",
-                        selected = false,
-                        onClick = {
-                            userDictStore.clearAll()
-                            statusBanner = "Learned dictionary cleared."
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (statusBanner.isNotBlank()) {
-                    Text(statusBanner, color = Color(0xFFFDE047), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // About Pill Card
-        NoxSectionTitle("About Nox Keyboard", Icons.Rounded.Info, Color(0xFF0F766E))
-        NoxPastelCard(gradientColors = NoxPalette.Mint) {
-            Text("Nox Keyboard", color = NoxPalette.TextDark, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+        NoxPastelCard(gradientColors = NoxPalette.Rose) {
+            Text("Clear Personal Data", color = NoxPalette.TextDark, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
-            Text("Package: com.nox.keyboard", color = NoxPalette.TextMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text("Version: ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", color = NoxPalette.TextMuted, fontSize = 13.sp)
-            Text("Engine: 100% Native Kotlin + Custom Canvas IME", color = NoxPalette.TextMuted, fontSize = 12.5.sp)
+            Text("Remove locally saved clipboard items or learned words anytime.", color = NoxPalette.TextMuted, fontSize = 12.5.sp)
+            Spacer(Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NoxPillChip(
+                    label = "Clear Clipboard",
+                    selected = false,
+                    onClick = {
+                        clipboardStore.clearAll()
+                        statusBanner = "Clipboard history cleared."
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                NoxPillChip(
+                    label = "Clear Dictionary",
+                    selected = false,
+                    onClick = {
+                        userDictStore.clearAll()
+                        statusBanner = "Learned dictionary cleared."
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (statusBanner.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(statusBanner, color = NoxPalette.AccentPurple, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            }
         }
-        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+fun AboutScreen(
+    onBack: () -> Unit,
+    onNavigate: (AppScreen) -> Unit
+) {
+    NoxSubScreenScaffold(
+        title = "About Nox Keyboard",
+        subtitle = "App identity & engine details",
+        headerIcon = Icons.Rounded.Info,
+        onBack = onBack,
+        activeTab = AppScreen.ABOUT,
+        onSelectTab = onNavigate
+    ) {
+        NoxPastelCard(gradientColors = NoxPalette.Mint) {
+            Text("Nox Keyboard", color = NoxPalette.TextDark, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(6.dp))
+            Text("Smart • Fast • Beautiful Bangla & English Keyboard", color = NoxPalette.TextMuted, fontSize = 13.sp)
+        }
+
+        NoxPastelCard(gradientColors = NoxPalette.Sky) {
+            Text("Application Details", color = NoxPalette.TextDark, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("Package Name: com.nox.keyboard", color = NoxPalette.TextDark, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+            Text("Version: ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", color = NoxPalette.TextMuted, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
+            Text("Layouts: English QWERTY, Avro Phonetic, Probhat, Jatiyo", color = NoxPalette.TextMuted, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
+            Text("Engine: 100% Native Kotlin + Custom Canvas IME + Jetpack Compose", color = NoxPalette.TextMuted, fontSize = 13.sp)
+        }
     }
 }

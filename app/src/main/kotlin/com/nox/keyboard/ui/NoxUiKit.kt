@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Palette
@@ -198,7 +199,6 @@ fun NoxBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(68.dp)
-                .shadow(14.dp, barShape, ambientColor = Color(0x663B82F6), spotColor = Color(0x666D28D9))
                 .clip(barShape)
                 .background(
                     Brush.horizontalGradient(
@@ -232,9 +232,9 @@ fun NoxBottomBar(
             NoxBottomTab(
                 label = "Customize",
                 icon = Icons.Rounded.AutoFixHigh,
-                selected = activeTab == AppScreen.SMART_TYPING || activeTab == AppScreen.LANGUAGES || activeTab == AppScreen.PREFERENCES,
+                selected = activeTab == AppScreen.CUSTOMIZE,
                 modifier = Modifier.weight(1f)
-            ) { onSelectTab(AppScreen.SMART_TYPING) }
+            ) { onSelectTab(AppScreen.CUSTOMIZE) }
 
             NoxBottomTab(
                 label = "Fonts",
@@ -246,9 +246,15 @@ fun NoxBottomBar(
             NoxBottomTab(
                 label = "Settings",
                 icon = Icons.Rounded.Settings,
-                selected = activeTab == AppScreen.CLIPBOARD_PRIVACY,
+                selected = activeTab == AppScreen.SETTINGS ||
+                    activeTab == AppScreen.LANGUAGES ||
+                    activeTab == AppScreen.SMART_TYPING ||
+                    activeTab == AppScreen.CLIPBOARD_SETTINGS ||
+                    activeTab == AppScreen.PREFERENCES ||
+                    activeTab == AppScreen.PRIVACY ||
+                    activeTab == AppScreen.ABOUT,
                 modifier = Modifier.weight(1f)
-            ) { onSelectTab(AppScreen.CLIPBOARD_PRIVACY) }
+            ) { onSelectTab(AppScreen.SETTINGS) }
         }
     }
 }
@@ -475,5 +481,58 @@ fun NoxSectionTitle(text: String, icon: ImageVector, tint: Color = Color(0xFF283
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(text, color = NoxPalette.TextDark, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun NoxNavPillRow(
+    title: String,
+    subtitle: String,
+    gradientColors: List<Color>,
+    badgeColor: Color,
+    iconTint: Color,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(26.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(3.dp, shape, ambientColor = Color(0x1A000000), spotColor = Color(0x1A000000))
+            .clip(shape)
+            .background(Brush.linearGradient(gradientColors))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(badgeColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(23.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = NoxPalette.TextDark, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = NoxPalette.TextMuted, fontSize = 12.sp, lineHeight = 15.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.65f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = NoxPalette.TextDark,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }

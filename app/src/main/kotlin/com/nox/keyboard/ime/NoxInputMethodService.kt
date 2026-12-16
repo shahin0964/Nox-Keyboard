@@ -82,6 +82,8 @@ class NoxInputMethodService : InputMethodService(),
     private var isSensitiveField: Boolean = false
     private var editorActionLabel: String = "↵"
     private var currentImeAction: Int = EditorInfo.IME_ACTION_UNSPECIFIED
+    private var oneHandedMode: Boolean = false
+    private var floatingMode: Boolean = false
 
     // Composing state (Avro phonetic raw Latin buffer OR direct word buffer)
     private val composingRaw = StringBuilder()
@@ -523,7 +525,98 @@ class NoxInputMethodService : InputMethodService(),
         startActivity(intent)
     }
 
+    override fun onQuickLanguageSwitch() {
+        cycleLanguage(1)
+    }
+
     // ==================== ToolsPanelHost.Listener ====================
+
+    override fun onOpenThemes() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra("start_screen", "themes")
+        }
+        startActivity(intent)
+    }
+
+    override fun onToggleOneHanded() {
+        oneHandedMode = !oneHandedMode
+        if (oneHandedMode) floatingMode = false
+        applyKeyboardLayoutMode()
+        openPanel(ToolPanelType.NONE)
+    }
+
+    override fun onToggleFloating() {
+        floatingMode = !floatingMode
+        if (floatingMode) oneHandedMode = false
+        applyKeyboardLayoutMode()
+        openPanel(ToolPanelType.NONE)
+    }
+
+    override fun onCycleResize() {
+        val nextScale = when {
+            settings.heightScalePercent < 95 -> 100
+            settings.heightScalePercent < 110 -> 115
+            settings.heightScalePercent < 122 -> 125
+            else -> 90
+        }
+        serviceScope.launch {
+            prefsRepo.updateInt(NoxPreferencesRepository.Keys.HEIGHT_SCALE, nextScale)
+        }
+        openPanel(ToolPanelType.NONE)
+    }
+
+    override fun onUndo() {
+        val ic = currentInputConnection ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+        openPanel(ToolPanelType.NONE)
+    }
+
+    override fun onShareApp() {
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Nox Keyboard")
+            putExtra(Intent.EXTRA_TEXT, "Try Nox Keyboard — Fast & Beautiful Bangla + English Keyboard (com.nox.keyboard)!")
+        }
+        val chooser = Intent.createChooser(shareIntent, "Share Nox Keyboard").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { startActivity(chooser) }
+        openPanel(ToolPanelType.NONE)
+    }
+
+    override fun onOpenSymbols() {
+        symbolPage = 1
+        openPanel(ToolPanelType.NONE)
+        refreshKeyboardUi()
+    }
+
+    private fun applyKeyboardLayoutMode() {
+        val kb = keyboardView ?: return
+        val density = resources.displayMetrics.density
+        val lp = kb.layoutParams as? LinearLayout.LayoutParams ?: return
+        val screenW = resources.displayMetrics.widthPixels
+        when {
+            oneHandedMode -> {
+                lp.width = (screenW * 0.82f).toInt()
+                lp.gravity = Gravity.END
+                lp.setMargins(0, 0, (6 * density).toInt(), 0)
+            }
+            floatingMode -> {
+                lp.width = (screenW * 0.88f).toInt()
+                lp.gravity = Gravity.CENTER_HORIZONTAL
+                lp.setMargins(0, 0, 0, (12 * density).toInt())
+            }
+            else -> {
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.gravity = Gravity.CENTER_HORIZONTAL
+                lp.setMargins(0, 0, 0, 0)
+            }
+        }
+        kb.layoutParams = lp
+    }
 
     override fun onInsertText(text: String) {
         commitComposingIfNeeded(learn = false)
@@ -619,7 +712,7 @@ class NoxInputMethodService : InputMethodService(),
             kb.visibility = View.GONE
             host.visibility = View.VISIBLE
             when (panel) {
-                ToolPanelType.MENU -> host.showMenu(palette, activeLayout)
+                ToolPanelType.MENU -> host.showMenu(palette, activeLayout, oneHandedMode, floatingMode)
                 ToolPanelType.EMOJI -> host.showEmoji(palette)
                 ToolPanelType.CLIPBOARD -> host.showClipboard(
                     palette,
