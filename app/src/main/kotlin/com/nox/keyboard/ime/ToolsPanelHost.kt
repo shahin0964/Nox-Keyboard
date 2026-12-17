@@ -1,11 +1,13 @@
 package com.nox.keyboard.ime
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
+import android.net.Uri
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -69,6 +71,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         fun onToggleClipboardPin(id: Long)
         fun onDeleteClipboardItem(id: Long)
         fun onClearClipboard()
+        fun onRefreshClipboard()
         fun onCursorMove(dx: Int, dy: Int, selecting: Boolean)
         fun onEditorCommand(cmd: String) // "select_all", "copy", "cut", "paste", "home", "end"
         fun onVoiceStart()
@@ -1162,13 +1165,23 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         })
-        if (items.isNotEmpty()) {
+        if (enabled) {
             header.addView(TextView(context).apply {
-                text = "Clear"
+                text = "↻ Sync"
                 setTextColor(palette.actionKeyBg)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding((10 * density).toInt(), 0, (4 * density).toInt(), 0)
+                setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+                setOnClickListener { listener?.onRefreshClipboard() }
+            })
+        }
+        if (items.isNotEmpty()) {
+            header.addView(TextView(context).apply {
+                text = "Clear"
+                setTextColor(palette.hintText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding((8 * density).toInt(), 0, (4 * density).toInt(), 0)
                 setOnClickListener { listener?.onClearClipboard() }
             })
         }
@@ -1176,85 +1189,127 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
 
         if (!enabled || items.isEmpty()) {
             root.addView(TextView(context).apply {
-                text = if (!enabled) "Enable Clipboard History in Settings." else "Copy any text to see it here."
+                text = if (!enabled) {
+                    "Enable Clipboard History in Settings."
+                } else {
+                    "Copy any text, link, code or screenshot to see it here.\nTap ↻ Sync above to refresh system clipboard."
+                }
                 gravity = Gravity.CENTER
                 setTextColor(palette.hintText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
             })
         } else {
             val scroll = ScrollView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
             }
-            // Gboard-style 2-column clipboard cards
-            val grid = GridLayout(context).apply {
-                columnCount = 2
+            // Gboard-style 2-column clipboard rows (LinearLayout rows avoid GridLayout width=0 bugs)
+            val container = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
             }
-            items.forEach { clip ->
-                val typeBadge = when (clip.clipType) {
-                    ClipItemType.URL -> "🔗 Link"
-                    ClipItemType.CODE -> "🔢 Code"
-                    ClipItemType.IMAGE -> "🖼️ Screenshot"
-                    ClipItemType.TEXT -> "📋 Text"
+            items.chunked(2).forEach { pair ->
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                 }
-                val card = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding((12 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
-                    background = makePillStateBg(palette.keyBg, palette.keyPressedBg, 18f)
-                    layoutParams = GridLayout.LayoutParams().apply {
-                        width = 0
-                        height = LayoutParams.WRAP_CONTENT
-                        columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                        setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                pair.forEach { clip ->
+                    val typeBadge = when (clip.clipType) {
+                        ClipItemType.URL -> "🔗 Link"
+                        ClipItemType.CODE -> "🔢 Code"
+                        ClipItemType.IMAGE -> "🖼️ Screenshot"
+                        ClipItemType.TEXT -> "📋 Text"
                     }
-                    setOnClickListener {
-                        if (clip.clipType == ClipItemType.IMAGE && clip.imageUri.isNotBlank()) {
-                            listener?.onInsertImageUri(clip.imageUri)
-                        } else {
-                            listener?.onInsertText(clip.text)
+                    val card = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding((11 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+                        background = makePillStateBg(palette.keyBg, palette.keyPressedBg, 18f)
+                        layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                            setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                        }
+                        setOnClickListener {
+                            if (clip.clipType == ClipItemType.IMAGE && clip.imageUri.isNotBlank()) {
+                                listener?.onInsertImageUri(clip.imageUri)
+                            } else {
+                                listener?.onInsertText(clip.text)
+                            }
                         }
                     }
+                    card.addView(TextView(context).apply {
+                        text = typeBadge
+                        setTextColor(palette.actionKeyBg)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding(0, 0, 0, (2 * density).toInt())
+                    })
+                    if (clip.clipType == ClipItemType.IMAGE && clip.imageUri.isNotBlank()) {
+                        val thumb = ImageView(context).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (64 * density).toInt()).apply {
+                                topMargin = (2 * density).toInt()
+                                bottomMargin = (2 * density).toInt()
+                            }
+                            background = GradientDrawable().apply {
+                                setColor(palette.functionalKeyBg)
+                                cornerRadius = 10f * density
+                            }
+                            clipToOutline = true
+                        }
+                        val uriStr = clip.imageUri
+                        panelScope.launch(Dispatchers.IO) {
+                            val bmp = runCatching {
+                                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
+                                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 4 })
+                                }
+                            }.getOrNull()
+                            if (bmp != null) {
+                                thumb.post { thumb.setImageBitmap(bmp) }
+                            }
+                        }
+                        card.addView(thumb)
+                    } else {
+                        card.addView(TextView(context).apply {
+                            text = clip.text
+                            maxLines = 3
+                            ellipsize = TextUtils.TruncateAt.END
+                            setTextColor(palette.keyText)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                        })
+                    }
+                    val actionRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.END
+                        setPadding(0, (6 * density).toInt(), 0, 0)
+                    }
+                    actionRow.addView(TextView(context).apply {
+                        text = if (clip.pinned) "📌 Pinned" else "Pin"
+                        setTextColor(if (clip.pinned) palette.actionKeyBg else palette.hintText)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding((6 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
+                        setOnClickListener { listener?.onToggleClipboardPin(clip.id) }
+                    })
+                    actionRow.addView(TextView(context).apply {
+                        text = "✕"
+                        setTextColor(palette.hintText)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setPadding((6 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
+                        setOnClickListener { listener?.onDeleteClipboardItem(clip.id) }
+                    })
+                    card.addView(actionRow)
+                    row.addView(card)
                 }
-                card.addView(TextView(context).apply {
-                    text = typeBadge
-                    setTextColor(palette.actionKeyBg)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(0, 0, 0, (2 * density).toInt())
-                })
-                card.addView(TextView(context).apply {
-                    text = if (clip.clipType == ClipItemType.IMAGE) "Tap to paste image" else clip.text
-                    maxLines = 3
-                    ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(palette.keyText)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-                })
-                val actionRow = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.END
-                    setPadding(0, (6 * density).toInt(), 0, 0)
+                if (pair.size == 1) {
+                    row.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                            setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                        }
+                    })
                 }
-                actionRow.addView(TextView(context).apply {
-                    text = if (clip.pinned) "📌 Pinned" else "Pin"
-                    setTextColor(if (clip.pinned) palette.actionKeyBg else palette.hintText)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding((6 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
-                    setOnClickListener { listener?.onToggleClipboardPin(clip.id) }
-                })
-                actionRow.addView(TextView(context).apply {
-                    text = "✕"
-                    setTextColor(palette.hintText)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setPadding((6 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
-                    setOnClickListener { listener?.onDeleteClipboardItem(clip.id) }
-                })
-                card.addView(actionRow)
-                grid.addView(card)
+                container.addView(row)
             }
-            scroll.addView(grid)
+            scroll.addView(container)
             root.addView(scroll)
         }
         addView(root)

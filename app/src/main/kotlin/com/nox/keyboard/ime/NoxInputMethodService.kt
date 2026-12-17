@@ -39,6 +39,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.text.HtmlCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -63,6 +64,7 @@ import com.nox.keyboard.engine.GifItem
 import com.nox.keyboard.engine.GiphyClient
 import com.nox.keyboard.engine.GlideTypingEngine
 import com.nox.keyboard.engine.NoxSoundEngine
+import com.nox.keyboard.engine.ScreenshotHelper
 import com.nox.keyboard.engine.StylishFontEngine
 import com.nox.keyboard.engine.SuggestionEngine
 import com.nox.keyboard.engine.TranslateEngine
@@ -140,6 +142,8 @@ class NoxInputMethodService : InputMethodService(),
     private var pendingPreKar: String? = null
 
     private var clipboardManager: ClipboardManager? = null
+    private var clipboardListenerRegistered: Boolean = false
+    private var clipboardSyncJob: Job? = null
     private var lastSeenClipSignature: String = ""
     private var dismissedClipSignature: String = ""
     private var lastClipCapturedAtMs: Long = 0L
@@ -148,6 +152,22 @@ class NoxInputMethodService : InputMethodService(),
 
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
         syncSystemClipboard(showPillIfNew = true)
+    }
+
+    private fun getClipboardMgr(): ClipboardManager? {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (cm != null) clipboardManager = cm
+        return clipboardManager
+    }
+
+    private fun ensureClipboardListenerAttached() {
+        val cm = getClipboardMgr() ?: return
+        if (!clipboardListenerRegistered) {
+            runCatching {
+                cm.addPrimaryClipChangedListener(clipboardListener)
+                clipboardListenerRegistered = true
+            }
+        }
     }
 
     private var speechRecognizer: SpeechRecognizer? = null
@@ -169,7 +189,7 @@ class NoxInputMethodService : InputMethodService(),
         }
 
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        runCatching { clipboardManager?.addPrimaryClipChangedListener(clipboardListener) }
+        ensureClipboardListenerAttached()
 
         serviceScope.launch {
             prefsRepo.settingsFlow.collectLatest { updated ->
@@ -198,7 +218,9 @@ class NoxInputMethodService : InputMethodService(),
     }
 
     override fun onDestroy() {
+        clipboardSyncJob?.cancel()
         runCatching { clipboardManager?.removePrimaryClipChangedListener(clipboardListener) }
+        clipboardListenerRegistered = false
         stopVoiceRecognition()
         keyboardView?.dismissPopups()
         customBgBitmap?.recycle()
@@ -305,6 +327,12 @@ class NoxInputMethodService : InputMethodService(),
         ViewCompat.requestApplyInsets(root)
 
         rootContainer = root
+        root.viewTreeObserver.addOnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus) {
+                ensureClipboardListenerAttached()
+                syncSystemClipboard(showPillIfNew = true)
+            }
+        }
         oneHandRow = row
         oneHandSideDock = sideDock
         keyboardColumn = kbCol
@@ -528,12 +556,24 @@ class NoxInputMethodService : InputMethodService(),
         }
     }
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        if (!restarting) {
+            lastCommittedWord = ""
+        }
+        ensureClipboardListenerAttached()
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         window?.window?.setGravity(Gravity.BOTTOM)
         composingRaw.clear()
         pendingPreKar = null
+        if (!restarting) {
+            lastCommittedWord = ""
+        }
         activePanel = ToolPanelType.NONE
+        ensureClipboardListenerAttached()
 
         val inputType = info?.inputType ?: InputType.TYPE_CLASS_TEXT
         val inputClass = inputType and InputType.TYPE_MASK_CLASS
@@ -564,20 +604,33 @@ class NoxInputMethodService : InputMethodService(),
 
         capsLocked = false
         shifted = shouldAutoCapitalize()
+        if (isSensitiveField || !settings.clipboardEnabled) {
+            topStrip?.clearClipboardSuggestion()
+        }
         refreshKeyboardUi()
         updateSuggestions()
 
-        // Sync system clipboard immediately + after window focus settles (Android 10-15)
-        syncSystemClipboard(showPillIfNew = true)
-        serviceScope.launch {
-            delay(220L)
-            syncSystemClipboard(showPillIfNew = true)
-        }
+        // Multi-stage clipboard & screenshot sync across Android 7-15 & OEM window focus delays
+        scheduleClipboardSync(showPillIfNew = true)
     }
 
     override fun onWindowShown() {
         super.onWindowShown()
+        ensureClipboardListenerAttached()
         syncSystemClipboard(showPillIfNew = true)
+    }
+
+    private fun scheduleClipboardSync(showPillIfNew: Boolean) {
+        clipboardSyncJob?.cancel()
+        val capturedNow = syncSystemClipboard(showPillIfNew = showPillIfNew)
+        rootContainer?.post { syncSystemClipboard(showPillIfNew = showPillIfNew) }
+        clipboardSyncJob = serviceScope.launch {
+            val delays = if (capturedNow) longArrayOf(650L) else longArrayOf(140L, 420L, 950L)
+            for (ms in delays) {
+                delay(ms)
+                syncSystemClipboard(showPillIfNew = showPillIfNew)
+            }
+        }
     }
 
     override fun onUpdateSelection(
@@ -1219,92 +1272,122 @@ class NoxInputMethodService : InputMethodService(),
         }.getOrDefault(false)
     }
 
-    private fun syncSystemClipboard(showPillIfNew: Boolean) {
+    private fun syncSystemClipboard(showPillIfNew: Boolean): Boolean {
         if (!settings.clipboardEnabled || isSensitiveField) {
             topStrip?.clearClipboardSuggestion()
-            return
+            return false
         }
+        var foundClip = false
+        var savedItem: ClipboardItem? = null
+        var signature = ""
+
         runCatching {
-            val clip = clipboardManager?.primaryClip ?: return@runCatching
-            if (clip.itemCount <= 0) return@runCatching
-            val item = clip.getItemAt(0) ?: return@runCatching
-            val desc = clip.description
-            val clipTimestamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                desc?.timestamp ?: 0L
-            } else {
-                0L
-            }
-
-            // 1. Check for Image / Screenshot URI
-            val uri = item.uri
-            val isImageClip = (desc != null && desc.hasMimeType("image/*")) ||
-                (uri != null && runCatching { contentResolver.getType(uri)?.startsWith("image/") == true }.getOrDefault(false))
-
-            var savedItem: ClipboardItem? = null
-            var signature = ""
-
-            if (isImageClip && uri != null) {
-                val uriStr = uri.toString()
-                signature = "IMG:$uriStr:$clipTimestamp"
-                if (signature != lastSeenClipSignature) {
-                    savedItem = clipboardStore.addImageClip(uriStr, "Screenshot")
-                    lastSeenClipSignature = signature
-                    lastClipCapturedAtMs = System.currentTimeMillis()
-                    lastCapturedClipItem = savedItem
+            val cm = getClipboardMgr() ?: return@runCatching
+            val clip = cm.primaryClip
+            if (clip != null && clip.itemCount > 0) {
+                foundClip = true
+                val item = clip.getItemAt(0)
+                val desc = clip.description
+                val clipTimestamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    desc?.timestamp ?: 0L
                 } else {
-                    savedItem = lastCapturedClipItem
+                    0L
                 }
-            } else {
-                val txt = item.coerceToText(this)?.toString()?.trim().orEmpty()
-                if (txt.isNotBlank()) {
-                    signature = "TXT:${txt.hashCode()}:$clipTimestamp"
+
+                // 1. Check for Image / Screenshot URI in system clipboard
+                val uri = item?.uri
+                val isImageClip = (desc != null && desc.hasMimeType("image/*")) ||
+                    (uri != null && runCatching { contentResolver.getType(uri)?.startsWith("image/") == true }.getOrDefault(false))
+
+                if (isImageClip && uri != null) {
+                    val uriStr = uri.toString()
+                    signature = "IMG:$uriStr:$clipTimestamp"
                     if (signature != lastSeenClipSignature) {
-                        savedItem = clipboardStore.addClip(txt)
+                        savedItem = clipboardStore.addImageClip(uriStr, "Screenshot")
                         lastSeenClipSignature = signature
-                        lastClipCapturedAtMs = System.currentTimeMillis()
+                        lastClipCapturedAtMs = if (clipTimestamp > 0L) clipTimestamp else System.currentTimeMillis()
                         lastCapturedClipItem = savedItem
                     } else {
-                        savedItem = lastCapturedClipItem
+                        savedItem = lastCapturedClipItem ?: clipboardStore.getAllClips(settings.clipboardRetentionHours).firstOrNull()
                     }
-                }
-            }
+                } else if (item != null) {
+                    val rawText = when {
+                        !item.text.isNullOrBlank() -> item.text.toString()
+                        !item.htmlText.isNullOrBlank() -> HtmlCompat.fromHtml(item.htmlText, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+                        else -> runCatching { item.coerceToText(this)?.toString() }.getOrNull().orEmpty()
+                    }.trim()
 
-            if (activePanel == ToolPanelType.CLIPBOARD) {
-                panelHost?.showClipboard(
-                    palette,
-                    clipboardStore.getAllClips(settings.clipboardRetentionHours),
-                    settings.clipboardEnabled
-                )
-            }
-
-            // Show Gboard-style 1-tap Clipboard Suggestion Pill on the top bar for recent copies (< 2 mins)
-            val clipItem = savedItem
-            val isRecent = (System.currentTimeMillis() - lastClipCapturedAtMs) <= 120_000L
-            if (showPillIfNew && clipItem != null && isRecent && signature.isNotEmpty() && signature != dismissedClipSignature) {
-                val (icon, preview) = when (clipItem.clipType) {
-                    ClipItemType.IMAGE -> "🖼️" to "Screenshot"
-                    ClipItemType.URL -> "🔗" to clipItem.text.removePrefix("https://").removePrefix("http://")
-                    ClipItemType.CODE -> "🔢" to clipItem.text
-                    ClipItemType.TEXT -> "📋" to clipItem.text.replace('\n', ' ')
-                }
-                val currentSig = signature
-                topStrip?.showClipboardSuggestion(
-                    icon = icon,
-                    label = preview,
-                    onPaste = {
-                        dismissedClipSignature = currentSig
-                        if (clipItem.clipType == ClipItemType.IMAGE && clipItem.imageUri.isNotBlank()) {
-                            onInsertImageUri(clipItem.imageUri)
+                    if (rawText.isNotBlank()) {
+                        signature = "TXT:${rawText.hashCode()}:$clipTimestamp"
+                        if (signature != lastSeenClipSignature) {
+                            savedItem = clipboardStore.addClip(rawText)
+                            lastSeenClipSignature = signature
+                            lastClipCapturedAtMs = if (clipTimestamp > 0L) clipTimestamp else System.currentTimeMillis()
+                            lastCapturedClipItem = savedItem
                         } else {
-                            onInsertText(clipItem.text)
+                            savedItem = lastCapturedClipItem ?: clipboardStore.getAllClips(settings.clipboardRetentionHours).firstOrNull()
                         }
-                    },
-                    onDismiss = {
-                        dismissedClipSignature = currentSig
                     }
-                )
+                }
             }
         }
+
+        // 2. Also detect recent Power+VolDown screenshots via MediaStore if newer than last captured clip
+        if (settings.clipboardScreenshots && ScreenshotHelper.hasMediaPermission(this)) {
+            val recentShot = ScreenshotHelper.findRecentScreenshotUri(this, maxAgeMs = 120_000L)
+            if (recentShot != null) {
+                val (shotUri, shotTimeMs) = recentShot
+                val shotSig = "IMG:$shotUri:$shotTimeMs"
+                if (shotSig != lastSeenClipSignature && shotTimeMs >= lastClipCapturedAtMs) {
+                    savedItem = clipboardStore.addImageClip(shotUri, "Screenshot")
+                    lastSeenClipSignature = shotSig
+                    lastClipCapturedAtMs = shotTimeMs
+                    lastCapturedClipItem = savedItem
+                    signature = shotSig
+                    foundClip = true
+                }
+            }
+        }
+
+        if (activePanel == ToolPanelType.CLIPBOARD) {
+            panelHost?.showClipboard(
+                palette,
+                clipboardStore.getAllClips(settings.clipboardRetentionHours),
+                settings.clipboardEnabled
+            )
+        }
+
+        // Show Gboard-style 1-tap Clipboard Suggestion Pill on top bar for recent copies (up to 15 mins)
+        val clipItem = savedItem
+        val isRecent = (System.currentTimeMillis() - lastClipCapturedAtMs) <= 900_000L
+        if (showPillIfNew && clipItem != null && isRecent && signature.isNotEmpty() &&
+            signature != dismissedClipSignature && composingRaw.isEmpty()
+        ) {
+            val (icon, preview) = when (clipItem.clipType) {
+                ClipItemType.IMAGE -> "🖼️" to "Screenshot"
+                ClipItemType.URL -> "🔗" to clipItem.text.removePrefix("https://").removePrefix("http://")
+                ClipItemType.CODE -> "🔢" to clipItem.text
+                ClipItemType.TEXT -> "📋" to clipItem.text.replace('\n', ' ')
+            }
+            val currentSig = signature
+            topStrip?.showClipboardSuggestion(
+                icon = icon,
+                label = preview,
+                forceShow = true,
+                onPaste = {
+                    dismissedClipSignature = currentSig
+                    if (clipItem.clipType == ClipItemType.IMAGE && clipItem.imageUri.isNotBlank()) {
+                        onInsertImageUri(clipItem.imageUri)
+                    } else {
+                        onInsertText(clipItem.text)
+                    }
+                },
+                onDismiss = {
+                    dismissedClipSignature = currentSig
+                }
+            )
+        }
+        return foundClip
     }
 
     override fun onSwitchLayout(layout: KeyboardLayoutId) {
@@ -1333,6 +1416,14 @@ class NoxInputMethodService : InputMethodService(),
     override fun onClearClipboard() {
         clipboardStore.clearUnpinned()
         panelHost?.showClipboard(palette, clipboardStore.getAllClips(settings.clipboardRetentionHours), settings.clipboardEnabled)
+    }
+
+    override fun onRefreshClipboard() {
+        onKeyFeedback(true)
+        val got = syncSystemClipboard(showPillIfNew = false)
+        val items = clipboardStore.getAllClips(settings.clipboardRetentionHours)
+        panelHost?.showClipboard(palette, items, settings.clipboardEnabled)
+        topStrip?.showStatusPill(if (got) "Clipboard synced (${items.size})" else "No new system clip")
     }
 
     override fun onCursorMove(dx: Int, dy: Int, selecting: Boolean) {
@@ -1571,6 +1662,13 @@ class NoxInputMethodService : InputMethodService(),
                     }.onFailure {
                         host.showClipboard(palette, emptyList(), settings.clipboardEnabled)
                     }
+                    // Also re-sync shortly after panel opens in case focus stabilized slightly late
+                    serviceScope.launch {
+                        delay(180L)
+                        if (activePanel == ToolPanelType.CLIPBOARD) {
+                            syncSystemClipboard(showPillIfNew = false)
+                        }
+                    }
                 }
                 ToolPanelType.TEXT_EDIT -> host.showTextEdit(palette)
                 ToolPanelType.VOICE -> {
@@ -1667,12 +1765,18 @@ class NoxInputMethodService : InputMethodService(),
     private fun updateSuggestions() {
         val strip = topStrip ?: return
         if (!settings.showSuggestions || isSensitiveField || activePanel != ToolPanelType.NONE) {
-            strip.showSuggestions(emptyList())
+            strip.showSuggestions(emptyList(), isActivelyComposing = false)
             return
         }
         val beforeText = runCatching {
             currentInputConnection?.getTextBeforeCursor(32, 0)?.toString().orEmpty()
         }.getOrDefault("")
+        val isMathExpr = beforeText.trimEnd().endsWith("=")
+        // Keep un-dismissed Gboard-style Clipboard pill visible while field is idle (not composing a word)
+        if (composingRaw.isEmpty() && !isMathExpr && strip.hasPendingClipboardPill()) {
+            strip.showSuggestions(emptyList(), isActivelyComposing = false)
+            return
+        }
         val words = suggestionEngine.getSuggestions(
             composingRaw = composingRaw.toString(),
             previousWord = lastCommittedWord,
@@ -1680,7 +1784,7 @@ class NoxInputMethodService : InputMethodService(),
             allowNextWord = settings.nextWordPrediction,
             textBeforeCursor = beforeText
         )
-        strip.showSuggestions(words)
+        strip.showSuggestions(words, isActivelyComposing = composingRaw.isNotEmpty() || isMathExpr)
     }
 
     private fun refreshKeyboardUi() {

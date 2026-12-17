@@ -122,9 +122,12 @@ class TopStripView(context: Context) : FrameLayout(context) {
         }
     }
 
+    fun hasPendingClipboardPill(): Boolean = pendingClipLabel != null
+
     fun showClipboardSuggestion(
         icon: String,
         label: String,
+        forceShow: Boolean = true,
         onPaste: () -> Unit,
         onDismiss: () -> Unit
     ) {
@@ -132,7 +135,7 @@ class TopStripView(context: Context) : FrameLayout(context) {
         pendingClipLabel = label
         pendingClipOnPaste = onPaste
         pendingClipOnDismiss = onDismiss
-        if (activePanel == ToolPanelType.NONE && suggestionsRow.visibility != VISIBLE) {
+        if (activePanel == ToolPanelType.NONE && (forceShow || suggestionsRow.visibility != VISIBLE)) {
             renderClipboardSuggestionRow()
         }
     }
@@ -233,7 +236,13 @@ class TopStripView(context: Context) : FrameLayout(context) {
         mainHandler.postDelayed(hideStatusRunnable, 1200L)
     }
 
-    fun showSuggestions(words: List<String>) {
+    fun showSuggestions(words: List<String>, isActivelyComposing: Boolean = false) {
+        // When user isn't typing a word, keep showing any active un-dismissed Gboard-style Clipboard pill!
+        if (activePanel == ToolPanelType.NONE && !isActivelyComposing && pendingClipLabel != null && words.isEmpty()) {
+            suggestionsRow.visibility = GONE
+            renderClipboardSuggestionRow()
+            return
+        }
         if (words.isEmpty() || activePanel != ToolPanelType.NONE) {
             suggestionsRow.visibility = GONE
             if (activePanel == ToolPanelType.NONE && pendingClipLabel != null) {

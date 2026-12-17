@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
@@ -47,6 +48,7 @@ import com.nox.keyboard.data.NoxBackupManager
 import com.nox.keyboard.data.NoxPreferencesRepository
 import com.nox.keyboard.data.NoxSettings
 import com.nox.keyboard.data.UserDictionaryStore
+import com.nox.keyboard.engine.ScreenshotHelper
 import kotlinx.coroutines.launch
 
 /**
@@ -139,8 +141,19 @@ fun ClipboardSettingsScreen(
     onBack: () -> Unit,
     onNavigate: (AppScreen) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var notice by remember { mutableStateOf("") }
+    var hasMediaPerm by remember { mutableStateOf(ScreenshotHelper.hasMediaPermission(context)) }
+
+    val mediaPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasMediaPerm = granted
+        scope.launch {
+            prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.CLIPBOARD_SCREENSHOTS, granted)
+        }
+    }
 
     NoxSubScreenScaffold(
         title = "Clipboard",
@@ -152,13 +165,43 @@ fun ClipboardSettingsScreen(
     ) {
         NoxPillToggleCard(
             title = "Clipboard History",
-            subtitle = "Save recently copied text locally inside keyboard",
+            subtitle = "Save recently copied text, links, codes & images locally",
             checked = settings.clipboardEnabled,
             gradientColors = NoxPalette.Sky,
             badgeColor = Color(0xFFB3DBFF),
             iconTint = Color(0xFF1D4ED8),
             icon = Icons.Rounded.ContentPaste,
             onCheckedChange = { scope.launch { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.CLIPBOARD_ENABLED, it) } }
+        )
+
+        NoxPillToggleCard(
+            title = "Save Recent Screenshots",
+            subtitle = if (settings.clipboardScreenshots && hasMediaPerm) {
+                "Auto-shows recent screenshots in suggestion bar & clipboard"
+            } else {
+                "Allow Photos/Media permission to show recent screenshots like Gboard"
+            },
+            checked = settings.clipboardScreenshots && hasMediaPerm,
+            gradientColors = NoxPalette.Mint,
+            badgeColor = Color(0xFFA7ECCB),
+            iconTint = Color(0xFF15803D),
+            icon = Icons.Rounded.Image,
+            onCheckedChange = { enable ->
+                if (enable) {
+                    if (ScreenshotHelper.hasMediaPermission(context)) {
+                        hasMediaPerm = true
+                        scope.launch {
+                            prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.CLIPBOARD_SCREENSHOTS, true)
+                        }
+                    } else {
+                        mediaPermLauncher.launch(ScreenshotHelper.requiredPermission())
+                    }
+                } else {
+                    scope.launch {
+                        prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.CLIPBOARD_SCREENSHOTS, false)
+                    }
+                }
+            }
         )
 
         NoxPastelCard(gradientColors = NoxPalette.Lavender) {

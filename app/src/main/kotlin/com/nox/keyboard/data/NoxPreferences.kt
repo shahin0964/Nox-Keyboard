@@ -65,6 +65,7 @@ data class NoxSettings(
     val learnUserWords: Boolean = true,
     val suggestContacts: Boolean = false,
     val clipboardEnabled: Boolean = true,
+    val clipboardScreenshots: Boolean = false,
     val clipboardRetentionHours: Int = 24,
     val fontStyle: String = "default",
     val typingFontId: String = "normal"
@@ -113,6 +114,7 @@ class NoxPreferencesRepository(private val context: Context) {
         val LEARN_USER_WORDS = booleanPreferencesKey("learn_user_words")
         val SUGGEST_CONTACTS = booleanPreferencesKey("suggest_contacts")
         val CLIPBOARD_ENABLED = booleanPreferencesKey("clipboard_enabled")
+        val CLIPBOARD_SCREENSHOTS = booleanPreferencesKey("clipboard_screenshots")
         val CLIPBOARD_RETENTION_HOURS = intPreferencesKey("clipboard_retention_hours")
         val FONT_STYLE = stringPreferencesKey("font_style")
         val TYPING_FONT_ID = stringPreferencesKey("typing_font_id")
@@ -151,6 +153,7 @@ class NoxPreferencesRepository(private val context: Context) {
             learnUserWords = p[Keys.LEARN_USER_WORDS] ?: true,
             suggestContacts = p[Keys.SUGGEST_CONTACTS] ?: false,
             clipboardEnabled = p[Keys.CLIPBOARD_ENABLED] ?: true,
+            clipboardScreenshots = p[Keys.CLIPBOARD_SCREENSHOTS] ?: false,
             clipboardRetentionHours = p[Keys.CLIPBOARD_RETENTION_HOURS] ?: 24,
             fontStyle = p[Keys.FONT_STYLE] ?: "default",
             typingFontId = p[Keys.TYPING_FONT_ID] ?: "normal"
