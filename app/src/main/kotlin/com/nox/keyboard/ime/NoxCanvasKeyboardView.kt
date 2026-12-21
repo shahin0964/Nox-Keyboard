@@ -210,7 +210,8 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         isCapsLocked: Boolean = false,
         backgroundBitmap: Bitmap? = null
     ) {
-        val rowCountChanged = rows.size != newRows.size || settings.heightScalePercent != newSettings.heightScalePercent
+        val rowCountChanged = rows.size != newRows.size || settings.heightScalePercent != newSettings.heightScalePercent ||
+            settings.seniorMode != newSettings.seniorMode || settings.splitMode != newSettings.splitMode
         rows = newRows
         palette = newPalette
         settings = newSettings
@@ -259,7 +260,8 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         val rowCount = rows.size.coerceAtLeast(4)
         val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val baseRowDp = if (isLandscape) 46f else 62f
-        val scaledRowDp = baseRowDp * (settings.heightScalePercent / 100f)
+        val seniorBoost = if (settings.seniorMode) 1.18f else 1f
+        val scaledRowDp = baseRowDp * (settings.heightScalePercent / 100f) * seniorBoost
         val extraPaddingDp = 16f
         return ((rowCount * scaledRowDp + extraPaddingDp) * density).toInt()
     }
@@ -292,7 +294,14 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         val rowH = (usableH - keyGapY * (rowCount - 1)) / rowCount
 
         val out = ArrayList<MeasuredKey>(48)
+        val split = isSplitActive(viewW)
         rows.forEachIndexed { rowIdx, row ->
+            val top = vPad + rowIdx * (rowH + keyGapY)
+            val bottom = top + rowH
+            if (split) {
+                layoutSplitRow(row, top, bottom, hPad, usableW, keyGapX, out)
+                return@forEachIndexed
+            }
             val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
             // Symmetrical inset for 9-key home rows (Ridmik / Gboard look)
             val isNineLetterRow = row.size == 9 && row.all { it.action == KeyAction.CHARACTER }
@@ -302,8 +311,6 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             val unitW = (rowUsableW - totalGaps) / totalWeight
 
             var curX = hPad + sideInset
-            val top = vPad + rowIdx * (rowH + keyGapY)
-            val bottom = top + rowH
 
             for (spec in row) {
                 val kw = unitW * spec.weight
@@ -350,6 +357,13 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         }
 
         val pressedKeys = activePointers.values.map { it.key }.toSet()
+        neonColorNow = currentNeonColor()
+        if (neonColorNow != 0) {
+            // Glowing frame around the whole keyboard (like the neon demo themes)
+            val inset = 1.6f * density
+            neonFrameRect.set(inset, inset, width - inset, height - inset)
+            drawNeonOutline(canvas, neonFrameRect, 14f * density, neonColorNow)
+        }
 
         for (mk in measuredKeys) {
             val spec = mk.spec
@@ -396,10 +410,16 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 }
             }
 
+            // Neon Glow themes: soft glowing outline around every key (3 layered strokes = GPU friendly glow)
+            if (neonColorNow != 0) {
+                val corner = if (spec.isAction || spec.action == KeyAction.SPACE) r.height() * 0.45f else 9f * density
+                drawNeonOutline(canvas, r, corner, if (isPressed) 0xFFFFFFFF.toInt() else neonColorNow)
+            }
+
             // Corner hint label (top-right)
             if (settings.showHintLabels && spec.hint.isNotEmpty()) {
                 hintPaint.color = palette.hintText
-                hintPaint.textSize = 10.5f * density
+                hintPaint.textSize = 10.5f * density * (if (settings.seniorMode) 1.2f else 1f)
                 canvas.drawText(
                     spec.hint,
                     r.right - 4.5f * density,
@@ -416,7 +436,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             }
             if (spec.action == KeyAction.SPACE) {
                 spacePaint.color = palette.hintText
-                spacePaint.textSize = 14f * density
+                spacePaint.textSize = 14f * density * (if (settings.seniorMode) 1.2f else 1f)
                 val slideFraction = (abs(spaceSwipeOffsetX) / (56f * density)).coerceIn(0f, 1f)
                 spacePaint.alpha = ((1f - slideFraction * 0.55f) * 255).toInt().coerceIn(80, 255)
                 val baseY = r.centerY() - (spacePaint.descent() + spacePaint.ascent()) / 2f + pressDy
@@ -428,7 +448,8 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             } else {
                 labelPaint.color = textColor
                 labelPaint.alpha = if (spec.action == KeyAction.CHARACTER) (keyFadeAlpha * 255).toInt().coerceIn(70, 255) else 255
-                labelPaint.textSize = when {
+                val seniorScale = if (settings.seniorMode) 1.28f else 1f
+                labelPaint.textSize = seniorScale * when {
                     spec.label.length >= 3 -> 14.5f * density
                     spec.isFunctional -> 19.5f * density
                     else -> 22.5f * density
@@ -452,6 +473,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
         if (glideTrail.size >= 2) {
             drawGlideTrail(canvas)
         }
+        drawKeyEffects(canvas)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -505,6 +527,7 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                     "spider", "matrix" -> triggerSpiderTapEffects(hit.rect.centerX(), hit.rect.centerY())
                     "lightning" -> triggerLightningTap(hit.rect.centerX(), hit.rect.centerY())
                 }
+                spawnKeyEffect(hit.rect)
 
                 listener?.onKeyFeedback(hit.spec.isFunctional || hit.spec.isAction)
 
@@ -790,6 +813,188 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             0xCCFFFFFF.toInt()
         }
         canvas.drawRoundRect(r.left, top, r.right, bottom, corner, corner, rimPaint)
+    }
+
+    // ===================== Split keyboard (v1.2.0) =====================
+
+    /** "on" = always, "auto" = landscape phones & tablets/foldables, "off" = never. */
+    private fun isSplitActive(viewW: Int): Boolean {
+        val cfg = resources.configuration
+        val widthDp = viewW / density
+        return when (settings.splitMode) {
+            "on" -> widthDp >= 320f
+            "auto" -> widthDp >= 600f &&
+                (cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE || cfg.smallestScreenWidthDp >= 600)
+            else -> false
+        }
+    }
+
+    /**
+     * Puts the left half of a row under the left thumb and the right half under the right thumb,
+     * with an empty gap in the middle. A space bar that crosses the middle is cut in two halves.
+     */
+    private fun layoutSplitRow(
+        row: List<KeySpec>,
+        top: Float,
+        bottom: Float,
+        hPad: Float,
+        usableW: Float,
+        keyGapX: Float,
+        out: MutableList<MeasuredKey>
+    ) {
+        val total = row.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
+        val half = total / 2f
+        val left = ArrayList<Pair<KeySpec, Float>>()
+        val right = ArrayList<Pair<KeySpec, Float>>()
+        var acc = 0f
+        for (spec in row) {
+            val start = acc
+            val end = acc + spec.weight
+            acc = end
+            when {
+                end <= half + 0.001f -> left.add(spec to spec.weight)
+                start >= half - 0.001f -> right.add(spec to spec.weight)
+                spec.action == KeyAction.SPACE -> {
+                    left.add(spec to (half - start))
+                    right.add(spec to (end - half))
+                }
+                (half - start) >= (end - half) -> left.add(spec to spec.weight)
+                else -> right.add(spec to spec.weight)
+            }
+        }
+        val gap = usableW * 0.22f
+        val sideW = (usableW - gap) / 2f
+        // Both halves use the same key size; it is sized so the fuller half always fits
+        val leftW = left.sumOf { it.second.toDouble() }.toFloat()
+        val rightW = right.sumOf { it.second.toDouble() }.toFloat()
+        val maxCount = maxOf(left.size, right.size).coerceAtLeast(1)
+        val unit = (sideW - keyGapX * (maxCount - 1)) / maxOf(leftW, rightW, half * 0.5f, 1f)
+        fun place(items: List<Pair<KeySpec, Float>>, startX: Float, alignRight: Boolean) {
+            if (items.isEmpty()) return
+            val widths = items.map { it.second * unit }
+            val used = widths.sum() + keyGapX * (items.size - 1)
+            val x0 = if (alignRight) startX + sideW - used else startX
+            var x = x0.coerceAtLeast(startX)
+            items.forEachIndexed { i, (spec, _) ->
+                out.add(MeasuredKey(spec, RectF(x, top, x + widths[i], bottom)))
+                x += widths[i] + keyGapX
+            }
+        }
+        place(left, hPad, alignRight = true)
+        place(right, hPad + sideW + gap, alignRight = false)
+    }
+
+    // ===================== Key press effects (v1.2.0) =====================
+    private class FxParticle(
+        var x: Float, var y: Float, var vx: Float, var vy: Float,
+        val born: Long, val life: Long, val color: Int, val size: Float, val kind: Int
+    )
+
+    private val fxParticles = ArrayList<FxParticle>(64)
+    private val fxPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fxTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val fxRandom = java.util.Random()
+
+    private fun spawnKeyEffect(r: RectF) {
+        val effect = settings.keyEffect
+        if (effect == "none" || effect.isBlank()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val cx = r.centerX()
+        val cy = r.centerY()
+        if (fxParticles.size > 90) fxParticles.subList(0, 30).clear()
+        when (effect) {
+            "ripple" -> fxParticles.add(FxParticle(cx, cy, 0f, 0f, now, 380L, palette.actionKeyBg, r.height() * 0.9f, 0))
+            "sparks" -> repeat(9) {
+                val a = fxRandom.nextFloat() * 6.283f
+                val sp = (90f + fxRandom.nextFloat() * 160f) * density
+                val col = if (it % 2 == 0) 0xFFFFE066.toInt() else palette.actionKeyBg
+                fxParticles.add(FxParticle(cx, cy, kotlin.math.cos(a) * sp, kotlin.math.sin(a) * sp, now, 420L, col, 2.4f * density, 1))
+            }
+            "fire" -> repeat(7) {
+                val vx = (fxRandom.nextFloat() - 0.5f) * 70f * density
+                val vy = -(110f + fxRandom.nextFloat() * 120f) * density
+                val col = when (it % 3) { 0 -> 0xFFFF5A1F.toInt(); 1 -> 0xFFFFB020.toInt(); else -> 0xFFFFE680.toInt() }
+                fxParticles.add(FxParticle(cx + (fxRandom.nextFloat() - 0.5f) * r.width() * 0.5f, cy, vx, vy, now, 520L, col, (4f + fxRandom.nextFloat() * 3f) * density, 2))
+            }
+            "hearts", "stars" -> repeat(3) {
+                val vx = (fxRandom.nextFloat() - 0.5f) * 90f * density
+                val vy = -(80f + fxRandom.nextFloat() * 90f) * density
+                fxParticles.add(FxParticle(cx, cy - r.height() * 0.2f, vx, vy, now, 650L, 0, (13f + fxRandom.nextFloat() * 5f) * density, if (effect == "hearts") 3 else 4))
+            }
+        }
+        postInvalidateOnAnimation()
+    }
+
+    private fun drawKeyEffects(canvas: Canvas) {
+        if (fxParticles.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val iter = fxParticles.iterator()
+        while (iter.hasNext()) {
+            val p = iter.next()
+            val age = now - p.born
+            if (age >= p.life) {
+                iter.remove()
+                continue
+            }
+            val t = age / p.life.toFloat()
+            val sec = age / 1000f
+            val alpha = ((1f - t) * 255).toInt().coerceIn(0, 255)
+            when (p.kind) {
+                0 -> { // ripple ring
+                    fxPaint.style = Paint.Style.STROKE
+                    fxPaint.strokeWidth = (3f * (1f - t) + 0.8f) * density
+                    fxPaint.color = (p.color and 0x00FFFFFF) or (alpha shl 24)
+                    canvas.drawCircle(p.x, p.y, p.size * (0.25f + t), fxPaint)
+                    fxPaint.style = Paint.Style.FILL
+                }
+                1, 2 -> { // sparks / fire embers
+                    val drag = if (p.kind == 2) 0.6f else 1f
+                    val x = p.x + p.vx * sec * drag
+                    val y = p.y + p.vy * sec + (if (p.kind == 1) 260f * density * sec * sec else 0f)
+                    fxPaint.style = Paint.Style.FILL
+                    fxPaint.color = (p.color and 0x00FFFFFF) or (alpha shl 24)
+                    canvas.drawCircle(x, y, p.size * (if (p.kind == 2) (1f - t * 0.6f) else 1f), fxPaint)
+                }
+                else -> { // floating hearts / stars
+                    val x = p.x + p.vx * sec
+                    val y = p.y + p.vy * sec
+                    fxTextPaint.textSize = p.size
+                    fxTextPaint.alpha = alpha
+                    canvas.drawText(if (p.kind == 3) "💖" else "⭐", x, y, fxTextPaint)
+                }
+            }
+        }
+        if (fxParticles.isNotEmpty()) postInvalidateOnAnimation()
+    }
+
+    // ===================== Neon Glow themes (v1.2.0) =====================
+    private var neonColorNow = 0
+    private val neonFrameRect = RectF()
+    private val neonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val neonHsv = FloatArray(3)
+
+    private fun currentNeonColor(): Int {
+        val base = palette.neonGlow ?: return 0
+        if (!palette.neonRainbow) return base
+        // RGB theme: hue slowly travels around the colour wheel
+        val t = (android.os.SystemClock.uptimeMillis() % 6000L) / 6000f
+        neonHsv[0] = t * 360f
+        neonHsv[1] = 0.85f
+        neonHsv[2] = 1f
+        return Color.HSVToColor(neonHsv)
+    }
+
+    private fun drawNeonOutline(canvas: Canvas, r: RectF, corner: Float, color: Int) {
+        val rgb = color and 0x00FFFFFF
+        neonPaint.color = rgb or 0x22000000
+        neonPaint.strokeWidth = 6f * density
+        canvas.drawRoundRect(r, corner, corner, neonPaint)
+        neonPaint.color = rgb or 0x55000000
+        neonPaint.strokeWidth = 3.2f * density
+        canvas.drawRoundRect(r, corner, corner, neonPaint)
+        neonPaint.color = rgb or 0xEE000000.toInt()
+        neonPaint.strokeWidth = 1.3f * density
+        canvas.drawRoundRect(r, corner, corner, neonPaint)
     }
 
     private fun shadeColor(color: Int, factor: Float): Int {

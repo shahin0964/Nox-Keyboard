@@ -273,6 +273,15 @@ object EmojiSearchEngine {
         e("🦆", "duck,hash,হাঁস")
     )
 
+    private val exactIndex: Map<String, String> by lazy {
+        val m = HashMap<String, String>()
+        for (entry in entries) for (k in entry.keywords) if (k !in m) m[k] = entry.emoji
+        m
+    }
+
+    /** Emoji whose keyword is exactly [word] ("love" → ❤️, "hasi" → 😂), or null. */
+    fun exactMatch(word: String): String? = exactIndex[word.trim().lowercase()]
+
     fun search(rawQuery: String, limit: Int = 40): List<String> {
         val q = rawQuery.trim().lowercase()
         if (q.isEmpty()) return emptyList()

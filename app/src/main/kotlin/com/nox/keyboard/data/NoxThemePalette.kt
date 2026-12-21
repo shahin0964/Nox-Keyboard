@@ -28,8 +28,12 @@ data class NoxThemePalette(
     val isPure3dGlossy: Boolean = false,
     /** Optional static gradient drawn behind the keys (premium themes). */
     val bgGradient: List<Int>? = null,
-    /** Premium collection name ("Luxe", "Live", "Glossy 3D", "Bangladesh", "Pastel"). */
-    val collection: String? = null
+    /** Premium collection name ("Luxe", "Live", "Glossy 3D", "Bangladesh", "Pastel", "Neon Glow"). */
+    val collection: String? = null,
+    /** Neon themes: glowing colored outline around every key + a glowing frame around the keyboard. */
+    val neonGlow: Int? = null,
+    /** Neon RGB theme: the glow slowly cycles through the rainbow. */
+    val neonRainbow: Boolean = false
 )
 
 object NoxThemeCatalog {
@@ -473,7 +477,29 @@ object NoxThemeCatalog {
         noxTeal
     )
 
-    fun resolve(context: Context, settings: NoxSettings): NoxThemePalette {
+    /** Big-contrast colours for Senior mode (black keyboard, white keys edge, yellow action). */
+    val seniorHighContrast = NoxThemePalette(
+        id = "senior_contrast",
+        name = "High Contrast",
+        keyboardBg = 0xFF000000.toInt(),
+        topBarBg = 0xFF000000.toInt(),
+        keyBg = 0xFF1A1A1A.toInt(),
+        keyPressedBg = 0xFF5C5C5C.toInt(),
+        functionalKeyBg = 0xFF333333.toInt(),
+        actionKeyBg = 0xFFFFD600.toInt(),
+        actionKeyText = 0xFF000000.toInt(),
+        keyText = 0xFFFFFFFF.toInt(),
+        hintText = 0xFFFFE680.toInt(),
+        dividerColor = 0xFFFFFFFF.toInt(),
+        popupBg = 0xFFFFFFFF.toInt(),
+        popupText = 0xFF000000.toInt(),
+        suggestionPrimaryBg = 0xFF3A3300.toInt(),
+        keyBorders = true,
+        isDark = true
+    )
+
+    fun resolve(context: Context, settings: NoxSettings, forPreview: Boolean = false): NoxThemePalette {
+        if (!forPreview && settings.seniorMode && settings.seniorHighContrast) return seniorHighContrast
         val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
 
@@ -499,7 +525,14 @@ object NoxThemeCatalog {
             "nox_teal" -> noxTeal
             "ocean" -> oceanBlue
             "material_you" -> resolveDynamic(context, isNight)
-            in NoxPremiumThemes.byId -> NoxPremiumThemes.byId.getValue(settings.themeId)
+            in NoxPremiumThemes.byId -> {
+                // Pro theme whose trial / plan ended → fall back to a free theme
+                if (forPreview || CloudThemeRepository.canUseProTheme(context, settings.themeId)) {
+                    NoxPremiumThemes.byId.getValue(settings.themeId)
+                } else {
+                    if (isNight) midnight else classicLight
+                }
+            }
             "custom" -> buildCustom(settings)
             else -> {
                 if (settings.themeId.startsWith("cloud_")) {

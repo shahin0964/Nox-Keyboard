@@ -1,3 +1,36 @@
+# Nox Keyboard — Release v1.2.0 (Build 23)
+
+## Added
+- **Redeem Promo Code in Settings**: Settings → Redeem Promo Code (shows the active plan).
+- **25 new PRO themes**: *Neon Glow* collection (16 themes with glowing key outlines & frame — Crimson Web, Violet Storm, Red Gold Tech, Navy Star, Emerald Gold, Golden Neon, Thunder Blue, Red/Blue/Green Neon, Royal Gold, Lavender Blossom, RGB Gamer (colour-cycling), Ice Crystal, Marble Gold, Galaxy Purple) + 9 *Gel 3D* themes (Ocean, Carbon, Pure White, Purple, Green, Red, Caramel Cream, Graphite Stone, Cosmic Blue).
+- **Free PRO theme of the day** (apply it and keep it) and a one-time **3-day Pro trial**.
+- **20 new stylish fonts** (37 total): Clean Sans, Bold Italic Sans, Dark Bubble, Outline Squared, Parenthesized, Superscript, Strikethrough, Underline, Double Underline, Slashed, Overline, Wavy, Sparkle, Hearts, Stars, Lenticular, Asian Style, Currency, Greek Look, Mirror.
+- **Kaomoji**: 18 categories, 250+ kaomoji (Excited, Shy, Surprised, Sleepy, Dance, Hug, Hello, Food, Fight, Music …).
+- **Gboard-style "1234" number pad**: on the ?123 page, next to the comma — big digits under the thumb.
+- **Senior Mode (on/off)**: bigger keys, bigger letters, optional high-contrast colours. Settings, Pro Tools or keyboard menu.
+- **Incognito mode**: learns nothing, saves no clipboard, no stats (🕶 on the space bar). Turns on by itself in private browser tabs.
+- **Emoji suggestions** for English, Banglish & Bangla words ("love" → "love ❤️").
+- **Emoji skin tones**: long-press a hand/person emoji.
+- **English spelling & grammar**: dont → don't, teh → the, i → I, "a apple" → "an apple"; Backspace undoes the fix.
+- **Bangla converter**: 21 → ২১, ২১ → 21, December → ডিসেম্বর, "date"/"tarikh" → today's date, "time"/"somoy" → time.
+- **Avro**: the English word you typed is always one tap away in the suggestion bar.
+- **Quick phrases** panel + manager; **Calculator & currency converter** panel (live rates, works offline from cache).
+- **Typing stats**: WPM, best speed, daily streak, words today/this week.
+- **Key press effects**: ripple, sparks, fire, hearts, stars.
+- **Arrow-key row** and **Split keyboard** (auto on tablets/landscape, or always).
+- **Read aloud** (Bangla & English text-to-speech).
+- **GIF & sticker search in Bangla / Banglish** ("হাসি", "jonmodin", "ঈদ").
+- **Pro Tools** screen with every switch in one place.
+
+## Updated
+- **Emoji panel swipe rebuilt (Gboard style)**: pages follow the finger 1:1 with the next category sliding in, speed-matched flicks, rubber-band edges; swiping on the category bar only scrolls the bar.
+- Keyboard menu has a 4th page (Incognito, Senior mode, Read aloud, Typing stats, Pro tools) and Quick phrases / Calculator on page 3.
+
+## Fixed
+- Android's own "switch keyboard" (⠿) button in the navigation bar: Nox now declares one input subtype instead of four (it switches English / Avro / Probhat / Jatiyo itself), so the button no longer appears when Nox is the only keyboard.
+
+---
+
 # Nox Keyboard — Release v1.1.0 (Build 22)
 
 ## Added

@@ -22,6 +22,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Elderly
+import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -63,6 +66,12 @@ fun SettingsHubScreen(
     onNavigate: (AppScreen) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showRedeem by remember { mutableStateOf(false) }
+    var redeemInput by remember { mutableStateOf("") }
+    var redeemStatus by remember { mutableStateOf("") }
+    var redeemBusy by remember { mutableStateOf(false) }
+    var proLabel by remember { mutableStateOf(com.nox.keyboard.data.CloudThemeRepository.getProPlanLabel(context)) }
     NoxSubScreenScaffold(
         title = "Settings",
         subtitle = "Tap any option to configure",
@@ -71,6 +80,63 @@ fun SettingsHubScreen(
         activeTab = AppScreen.SETTINGS,
         onSelectTab = onNavigate
     ) {
+        NoxNavPillRow(
+            title = "Redeem Promo Code",
+            subtitle = if (proLabel == "Free") "Have a Nox Pro code? Tap to unlock all Pro themes" else "Active plan: $proLabel",
+            gradientColors = NoxPalette.Peach,
+            badgeColor = Color(0xFFFDE68A),
+            iconTint = Color(0xFFB45309),
+            icon = Icons.Rounded.Redeem,
+            onClick = {
+                redeemInput = ""
+                redeemStatus = ""
+                showRedeem = true
+            }
+        )
+
+        NoxPillToggleCard(
+            title = "Senior Mode (মুরুব্বিদের জন্য)",
+            subtitle = if (settings.seniorMode) "ON — big keys, big letters, high contrast" else "OFF — tap to turn on big, easy-to-read keys",
+            checked = settings.seniorMode,
+            gradientColors = NoxPalette.Peach,
+            badgeColor = Color(0xFFFDE68A),
+            iconTint = Color(0xFFB45309),
+            icon = Icons.Rounded.Elderly,
+            onCheckedChange = { on ->
+                scope.launch { prefsRepoForHub(context).updateBoolean(NoxPreferencesRepository.Keys.SENIOR_MODE, on) }
+            }
+        )
+
+        NoxNavPillRow(
+            title = "Pro Tools",
+            subtitle = "Incognito, emoji & grammar help, Bangla converter, split, arrows, effects",
+            gradientColors = NoxPalette.Lavender,
+            badgeColor = Color(0xFFDAB6FC),
+            iconTint = Color(0xFF7E22CE),
+            icon = Icons.Rounded.AutoAwesome,
+            onClick = { onNavigate(AppScreen.PRO_TOOLS) }
+        )
+
+        NoxNavPillRow(
+            title = "Quick Phrases",
+            subtitle = "Saved texts you send often",
+            gradientColors = NoxPalette.Mint,
+            badgeColor = Color(0xFFA7ECCB),
+            iconTint = Color(0xFF15803D),
+            icon = Icons.Rounded.ContentPaste,
+            onClick = { onNavigate(AppScreen.QUICK_PHRASES) }
+        )
+
+        NoxNavPillRow(
+            title = "Typing Stats",
+            subtitle = "Speed, streak & words typed",
+            gradientColors = NoxPalette.Rose,
+            badgeColor = Color(0xFFF9A8D4),
+            iconTint = Color(0xFFBE185D),
+            icon = Icons.Rounded.BarChart,
+            onClick = { onNavigate(AppScreen.TYPING_STATS) }
+        )
+
         NoxNavPillRow(
             title = "Languages & Layouts",
             subtitle = settings.enabledLayouts().joinToString(" • ") { it.spaceLabel },
@@ -144,7 +210,62 @@ fun SettingsHubScreen(
 
         Spacer(Modifier.height(6.dp))
     }
+
+    if (showRedeem) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!redeemBusy) showRedeem = false },
+            title = { Text("Redeem Promo Code") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Enter your Nox Pro promo code. All Pro themes unlock on this phone right away.",
+                        fontSize = 13.sp
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = redeemInput,
+                        onValueChange = { redeemInput = it.uppercase().take(40) },
+                        singleLine = true,
+                        enabled = !redeemBusy,
+                        label = { Text("Promo code (e.g. NOX-PRO-XXXX)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (redeemStatus.isNotBlank()) {
+                        Text(redeemStatus, color = Color(0xFF0EA5E9), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = !redeemBusy && redeemInput.isNotBlank(),
+                    onClick = {
+                        redeemBusy = true
+                        redeemStatus = "Checking code…"
+                        scope.launch {
+                            com.nox.keyboard.data.CloudThemeRepository.redeemProCode(context, redeemInput)
+                                .onSuccess { msg ->
+                                    proLabel = com.nox.keyboard.data.CloudThemeRepository.getProPlanLabel(context)
+                                    redeemStatus = msg
+                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                    showRedeem = false
+                                }
+                                .onFailure { err -> redeemStatus = err.message ?: "Invalid code" }
+                            redeemBusy = false
+                        }
+                    }
+                ) { Text("Redeem") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = !redeemBusy,
+                    onClick = { showRedeem = false }
+                ) { Text("Cancel") }
+            }
+        )
+    }
 }
+
+private fun prefsRepoForHub(context: android.content.Context): NoxPreferencesRepository =
+    NoxPreferencesRepository(context.applicationContext)
 
 @Composable
 fun ClipboardSettingsScreen(

@@ -38,6 +38,10 @@ object CloudThemeRepository {
     private const val KEY_PRO_ACTIVE = "pro_active"
     private const val KEY_PRO_PLAN = "pro_plan"
     private const val KEY_PRO_EXPIRES_AT = "pro_expires_at"
+    private const val KEY_TRIAL_UNTIL = "pro_trial_until"
+    private const val KEY_TRIAL_USED = "pro_trial_used"
+    private const val KEY_GIFT_THEMES = "gift_theme_ids"
+    const val TRIAL_DAYS = 3
 
     private fun baseUrl(): String {
         // Read the constant directly (reflection breaks after R8 minification in release builds)
@@ -52,7 +56,54 @@ object CloudThemeRepository {
         }.getOrNull().orEmpty().ifBlank { "nox-device" }
     }
 
+    // ===================== Free Pro trial & daily free theme (v1.2.0) =====================
+
+    fun isTrialActive(context: Context): Boolean {
+        val until = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_TRIAL_UNTIL, 0L)
+        return until > System.currentTimeMillis()
+    }
+
+    fun trialUsed(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_TRIAL_USED, false)
+
+    fun trialDaysLeft(context: Context): Int {
+        val until = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_TRIAL_UNTIL, 0L)
+        val left = until - System.currentTimeMillis()
+        return if (left <= 0L) 0 else ((left + 86_399_999L) / 86_400_000L).toInt()
+    }
+
+    /** Starts the one-time free Pro trial on this phone. Returns false if it was already used. */
+    fun startProTrial(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_TRIAL_USED, false)) return false
+        prefs.edit()
+            .putBoolean(KEY_TRIAL_USED, true)
+            .putLong(KEY_TRIAL_UNTIL, System.currentTimeMillis() + TRIAL_DAYS * 86_400_000L)
+            .apply()
+        return true
+    }
+
+    /** A "theme of the day" that the user applied is kept for good. */
+    fun keepDailyGift(context: Context, themeId: String) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val set = prefs.getStringSet(KEY_GIFT_THEMES, emptySet()).orEmpty().toMutableSet()
+        if (set.add(themeId)) prefs.edit().putStringSet(KEY_GIFT_THEMES, set).apply()
+    }
+
+    fun giftedThemes(context: Context): Set<String> =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getStringSet(KEY_GIFT_THEMES, emptySet()).orEmpty()
+
+    /** Can this phone use this premium theme right now? (Free themes always return true.) */
+    fun canUseProTheme(context: Context, themeId: String): Boolean {
+        if (!NoxPremiumThemes.isPro(themeId)) return true
+        if (!isConfigured()) return true
+        if (isProUnlocked(context)) return true
+        if (themeId == NoxPremiumThemes.dailyFreeThemeId()) return true
+        return themeId in giftedThemes(context)
+    }
+
     fun isProUnlocked(context: Context): Boolean {
+        if (isTrialActive(context)) return true
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_PRO_ACTIVE, false)) return false
         val expiresAt = prefs.getLong(KEY_PRO_EXPIRES_AT, 0L)
@@ -63,6 +114,9 @@ object CloudThemeRepository {
     fun getProPlanLabel(context: Context): String {
         if (!isProUnlocked(context)) return "Free"
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val paid = prefs.getBoolean(KEY_PRO_ACTIVE, false) &&
+            (prefs.getLong(KEY_PRO_EXPIRES_AT, 0L).let { it == 0L || System.currentTimeMillis() < it })
+        if (!paid && isTrialActive(context)) return "Pro Trial (${trialDaysLeft(context)} day(s) left)"
         return when (prefs.getString(KEY_PRO_PLAN, "")) {
             "lifetime" -> "Pro Lifetime"
             "yearly" -> "Pro Yearly"

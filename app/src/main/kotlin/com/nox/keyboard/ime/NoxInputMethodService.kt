@@ -133,11 +133,23 @@ class NoxInputMethodService : InputMethodService(),
     private var capsLocked: Boolean = false
     private var lastShiftTapMs: Long = 0L
     private var lastSpaceTapMs: Long = 0L
-    private var symbolPage: Int = 0 // 0=alpha, 1=?123, 2==\<, 3=numpad
+    private var symbolPage: Int = 0 // 0=alpha, 1=?123, 2==\<, 3=numpad, 4=thumb numpad (1234 key)
     private var activePanel: ToolPanelType = ToolPanelType.NONE
     private var openedPanelFromMenu: Boolean = false
 
     private var isSensitiveField: Boolean = false
+
+    // ===== v1.2.0 =====
+    /** Incognito: from the menu / settings, or when the app asks for no learning (e.g. private tabs). */
+    private var incognitoNow: Boolean = false
+    /** Last automatic correction (original → corrected) so Backspace can undo it, Gboard style. */
+    private var lastAutoCorrect: Pair<String, String>? = null
+    /** Suggestion-bar chips that do something special when tapped (keyed by the chip text). */
+    private val specialSuggestions = HashMap<String, () -> Unit>()
+    /** What the search bar is searching: 0 = emoji, 1 = GIF, 2 = sticker. */
+    private var mediaSearchTarget: Int = 0
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var ttsReady: Boolean = false
     private var editorActionLabel: String = "↵"
     private var currentImeAction: Int = EditorInfo.IME_ACTION_UNSPECIFIED
     private var oneHandedMode: Boolean = false
@@ -207,6 +219,12 @@ class NoxInputMethodService : InputMethodService(),
         serviceScope.launch {
             prefsRepo.settingsFlow.collectLatest { updated ->
                 settings = updated
+                val editorNoLearn = currentInputEditorInfo?.let {
+                    (it.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+                } == true
+                incognitoNow = updated.incognito || editorNoLearn
+                suggestionEngine.emojiSuggestionsEnabled = updated.emojiSuggestions
+                suggestionEngine.shortcutsEnabled = updated.shortcutsEnabled
                 val enabled = updated.enabledLayouts()
                 activeLayout = if (updated.activeLayout in enabled) updated.activeLayout else enabled.first()
                 palette = NoxThemeCatalog.resolve(this@NoxInputMethodService, updated)
@@ -231,6 +249,9 @@ class NoxInputMethodService : InputMethodService(),
     }
 
     override fun onDestroy() {
+        runCatching { tts?.shutdown() }
+        tts = null
+        runCatching { com.nox.keyboard.data.TypingStatsStore.flush(this) }
         clipboardSyncJob?.cancel()
         runCatching { clipboardManager?.removePrimaryClipChangedListener(clipboardListener) }
         clipboardListenerRegistered = false
@@ -596,6 +617,14 @@ class NoxInputMethodService : InputMethodService(),
         val inputClass = inputType and InputType.TYPE_MASK_CLASS
         val variation = inputType and InputType.TYPE_MASK_VARIATION
 
+        val noLearnFlag = ((info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        val wasIncognito = incognitoNow
+        incognitoNow = settings.incognito || noLearnFlag
+        lastAutoCorrect = null
+        if (incognitoNow && !wasIncognito) {
+            rootContainer?.post { topStrip?.showStatusPill("🕶 Incognito — nothing is learned or saved") }
+        }
+
         isSensitiveField = when (inputClass) {
             InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
                 variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
@@ -679,12 +708,17 @@ class NoxInputMethodService : InputMethodService(),
         keyboardView?.dismissPopups()
         stopVoiceRecognition()
         activePanel = ToolPanelType.NONE
+        runCatching { com.nox.keyboard.data.TypingStatsStore.flush(this) }
         super.onFinishInputView(finishingInput)
     }
 
     // ==================== NoxCanvasKeyboardView.Listener ====================
 
     override fun onKeyOutput(text: String) {
+        lastAutoCorrect = null
+        if (!isEmojiSearchMode && !isTranslateMode && canCountStats()) {
+            com.nox.keyboard.data.TypingStatsStore.onChar(this)
+        }
         if (isEmojiSearchMode) {
             emojiSearchQuery.append(text)
             refreshEmojiSearch()
@@ -780,9 +814,10 @@ class NoxInputMethodService : InputMethodService(),
         commitComposingIfNeeded(learn = false)
         ic.commitText("$formatted ", 1)
         lastCommittedWord = formatted
-        if (!isSensitiveField && settings.learnUserWords) {
+        if (canLearn()) {
             userDictStore.learnWord(formatted)
         }
+        if (canCountStats()) com.nox.keyboard.data.TypingStatsStore.onWord(this)
         if (shifted && !capsLocked) shifted = false
         refreshKeyboardUi()
         if (candidates.size > 1 && settings.showSuggestions && !isSensitiveField) {
@@ -819,6 +854,17 @@ class NoxInputMethodService : InputMethodService(),
                 if (isTranslateMode) {
                     handleTranslateBackspace()
                     return
+                }
+                lastAutoCorrect?.let { (original, fixed) ->
+                    lastAutoCorrect = null
+                    val before = runCatching { ic.getTextBeforeCursor(fixed.length + 1, 0)?.toString() }.getOrNull().orEmpty()
+                    if (composingRaw.isEmpty() && before == "$fixed ") {
+                        // Undo the auto-correction: "don't " → "dont"
+                        ic.deleteSurroundingText(fixed.length + 1, 0)
+                        ic.commitText(original, 1)
+                        updateSuggestions()
+                        return
+                    }
                 }
                 if (pendingPreKar != null) {
                     pendingPreKar = null
@@ -888,6 +934,10 @@ class NoxInputMethodService : InputMethodService(),
 
             KeyAction.ENTER -> {
                 if (isEmojiSearchMode) {
+                    if (mediaSearchTarget != 0) {
+                        runMediaSearch(emojiSearchQuery.toString())
+                        return
+                    }
                     // Enter = send the top result
                     com.nox.keyboard.engine.EmojiSearchEngine.search(emojiSearchQuery.toString(), 1)
                         .firstOrNull()?.let { onEmojiSearchPick(it) }
@@ -928,6 +978,27 @@ class NoxInputMethodService : InputMethodService(),
             KeyAction.ALPHA -> {
                 symbolPage = 0
                 refreshKeyboardUi()
+            }
+
+            KeyAction.NUMPAD -> {
+                commitComposingIfNeeded(learn = true)
+                symbolPage = 4
+                refreshKeyboardUi()
+            }
+
+            KeyAction.CURSOR_LEFT, KeyAction.CURSOR_RIGHT, KeyAction.CURSOR_UP, KeyAction.CURSOR_DOWN,
+            KeyAction.CURSOR_HOME, KeyAction.CURSOR_END -> {
+                commitComposingIfNeeded(learn = true)
+                val code = when (action) {
+                    KeyAction.CURSOR_LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+                    KeyAction.CURSOR_RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+                    KeyAction.CURSOR_UP -> KeyEvent.KEYCODE_DPAD_UP
+                    KeyAction.CURSOR_DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+                    KeyAction.CURSOR_HOME -> KeyEvent.KEYCODE_MOVE_HOME
+                    else -> KeyEvent.KEYCODE_MOVE_END
+                }
+                sendDownUpKeyEvents(code)
+                updateSuggestions()
             }
 
             KeyAction.SWITCH_LANGUAGE -> {
@@ -997,10 +1068,17 @@ class NoxInputMethodService : InputMethodService(),
 
     override fun onSuggestionClicked(word: String) {
         val ic = currentInputConnection ?: return
+        specialSuggestions[word]?.let { action ->
+            runCatching { action() }
+            lastAutoCorrect = null
+            shifted = shouldAutoCapitalize()
+            refreshKeyboardUi()
+            updateSuggestions()
+            return
+        }
+        lastAutoCorrect = null
         // Banglish learning: remember the Bangla word picked for this Avro spelling
-        if (activeLayout == KeyboardLayoutId.BN_AVRO && composingRaw.isNotEmpty() && !isSensitiveField &&
-            settings.learnUserWords
-        ) {
+        if (activeLayout == KeyboardLayoutId.BN_AVRO && composingRaw.isNotEmpty() && canLearn()) {
             val raw = composingRaw.toString()
             if (word != AvroPhoneticEngine.transliterate(raw)) {
                 com.nox.keyboard.engine.BanglishLearner.learn(raw, word)
@@ -1010,9 +1088,10 @@ class NoxInputMethodService : InputMethodService(),
         pendingPreKar = null
         ic.commitText("$word ", 1)
         lastCommittedWord = word
-        if (!isSensitiveField && settings.learnUserWords) {
+        if (canLearn()) {
             userDictStore.learnWord(word)
         }
+        if (canCountStats()) com.nox.keyboard.data.TypingStatsStore.onWord(this)
         shifted = shouldAutoCapitalize()
         refreshKeyboardUi()
         updateSuggestions()
@@ -1238,6 +1317,95 @@ class NoxInputMethodService : InputMethodService(),
             commitComposingIfNeeded(learn = false)
             currentInputConnection?.commitText(text, 1)
         }
+        if (canCountStats() && text.isNotEmpty() && text.none { it.isLetterOrDigit() }) {
+            com.nox.keyboard.data.TypingStatsStore.onEmoji(this)
+        }
+    }
+
+    // ===================== v1.2.0 menu actions =====================
+
+    override fun onToggleIncognito() {
+        onKeyFeedback(true)
+        val next = !settings.incognito
+        settings = settings.copy(incognito = next)
+        incognitoNow = next || (currentInputEditorInfo?.let {
+            (it.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        } == true)
+        serviceScope.launch { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.INCOGNITO, next) }
+        topStrip?.showStatusPill(if (next) "🕶 Incognito ON — nothing is learned or saved" else "Incognito OFF")
+        if (next) topStrip?.clearClipboardSuggestion()
+        openPanel(ToolPanelType.NONE)
+        refreshKeyboardUi()
+    }
+
+    override fun onToggleSenior() {
+        onKeyFeedback(true)
+        val next = !settings.seniorMode
+        settings = settings.copy(seniorMode = next)
+        palette = NoxThemeCatalog.resolve(this, settings)
+        serviceScope.launch { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.SENIOR_MODE, next) }
+        topStrip?.showStatusPill(if (next) "Senior mode ON — big keys & letters" else "Senior mode OFF")
+        openPanel(ToolPanelType.NONE)
+        refreshKeyboardUi()
+    }
+
+    override fun onReadAloud() {
+        onKeyFeedback(true)
+        val ic = currentInputConnection
+        val selected = runCatching { ic?.getSelectedText(0)?.toString() }.getOrNull().orEmpty()
+        val text = selected.ifBlank {
+            runCatching { ic?.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString() }.getOrNull().orEmpty()
+        }.trim()
+        if (isSensitiveField || text.isBlank()) {
+            topStrip?.showStatusPill(if (isSensitiveField) "Read aloud is off in password fields" else "Nothing to read — type or select text first")
+            return
+        }
+        openPanel(ToolPanelType.NONE)
+        speak(text.take(3500))
+    }
+
+    private fun speak(text: String) {
+        val isBangla = text.any { it in '\u0980'..'\u09FF' }
+        val doSpeak: () -> Unit = {
+            val engine = tts
+            if (engine != null) {
+                val locale = if (isBangla) java.util.Locale("bn", "BD") else java.util.Locale.US
+                var res = engine.setLanguage(locale)
+                if (isBangla && res < android.speech.tts.TextToSpeech.LANG_AVAILABLE) {
+                    res = engine.setLanguage(java.util.Locale("bn", "IN"))
+                }
+                if (res < android.speech.tts.TextToSpeech.LANG_AVAILABLE) {
+                    topStrip?.showStatusPill(if (isBangla) "Bangla voice not installed — add it in Text-to-speech settings" else "Voice not available")
+                } else {
+                    engine.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "nox_read_aloud")
+                    topStrip?.showStatusPill("🔊 Reading aloud…")
+                }
+            }
+        }
+        if (tts != null && ttsReady) {
+            doSpeak()
+            return
+        }
+        topStrip?.showStatusPill("Preparing voice…")
+        tts = android.speech.tts.TextToSpeech(this) { status ->
+            ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS
+            if (ttsReady) {
+                rootContainer?.post { doSpeak() }
+            } else {
+                rootContainer?.post { topStrip?.showStatusPill("Text-to-speech is not available on this phone") }
+            }
+        }
+    }
+
+    override fun onOpenAppScreen(screen: String) {
+        onKeyFeedback(true)
+        openPanel(ToolPanelType.NONE)
+        requestHideSelf(0)
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("start_screen", screen)
+        }
+        runCatching { startActivity(intent) }
     }
 
     override fun onInsertImageUri(uriString: String) {
@@ -1389,7 +1557,7 @@ class NoxInputMethodService : InputMethodService(),
     }
 
     private fun syncSystemClipboardInternal(showPillIfNew: Boolean): Boolean {
-        if (!settings.clipboardEnabled || isSensitiveField) {
+        if (!settings.clipboardEnabled || isSensitiveField || incognitoNow) {
             topStrip?.clearClipboardSuggestion()
             return false
         }
@@ -1656,6 +1824,16 @@ class NoxInputMethodService : InputMethodService(),
 
     // ==================== Emoji search (v1.1.0) ====================
     override fun onOpenEmojiSearch() {
+        mediaSearchTarget = 0
+        startSearchMode()
+    }
+
+    override fun onOpenMediaSearch(target: Int) {
+        mediaSearchTarget = target.coerceIn(0, 2)
+        startSearchMode()
+    }
+
+    private fun startSearchMode() {
         onKeyFeedback(true)
         commitComposingIfNeeded(learn = true)
         if (isTranslateMode) closeTranslateMode(commit = true)
@@ -1673,6 +1851,18 @@ class NoxInputMethodService : InputMethodService(),
 
     private fun refreshEmojiSearch() {
         val q = emojiSearchQuery.toString()
+        if (mediaSearchTarget != 0) {
+            val placeholder = if (mediaSearchTarget == 1) "Search GIF — hasi, হাসি, birthday…" else "Search sticker — eid, দোয়া, love…"
+            val chips = if (q.isBlank()) {
+                if (mediaSearchTarget == 1) listOf("হাসি", "ভালোবাসা", "জন্মদিন", "ঈদ মোবারক", "ধন্যবাদ", "নাচ")
+                else listOf("ঈদ", "দোয়া", "ধন্যবাদ", "ভালোবাসা", "শুভেচ্ছা", "মজা")
+            } else {
+                val english = com.nox.keyboard.engine.BanglaSearchTranslator.toEnglish(q)
+                listOf("🔎 ${q.trim()}") + if (mediaSearchTarget == 1 && english != q.trim().lowercase()) listOf("🔎 $english") else emptyList()
+            }
+            emojiSearchBar?.updateMedia(q, placeholder, chips)
+            return
+        }
         val raw = com.nox.keyboard.engine.EmojiSearchEngine.search(q)
         // Avro users may type Banglish: also search the Bangla conversion
         val results = if (raw.size < 6 && activeLayout == KeyboardLayoutId.BN_AVRO && q.isNotBlank()) {
@@ -1683,8 +1873,27 @@ class NoxInputMethodService : InputMethodService(),
 
     override fun onEmojiSearchPick(emoji: String) {
         onKeyFeedback(false)
+        if (mediaSearchTarget != 0) {
+            runMediaSearch(emoji.removePrefix("🔎 ").trim())
+            return
+        }
         runCatching { currentInputConnection?.commitText(emoji, 1) }
         panelHost?.recordRecentEmojiPublic(emoji)
+        if (canCountStats()) com.nox.keyboard.data.TypingStatsStore.onEmoji(this)
+    }
+
+    /** Enter in GIF / Sticker search, or a tapped search chip. */
+    private fun runMediaSearch(rawQuery: String) {
+        val q = rawQuery.trim()
+        val target = mediaSearchTarget
+        closeEmojiSearch(backToEmojiPanel = false)
+        if (target == 1) {
+            openPanel(ToolPanelType.GIF)
+            if (q.isNotEmpty()) panelHost?.searchGifs(palette, q)
+        } else {
+            openPanel(ToolPanelType.STICKER)
+            if (q.isNotEmpty()) panelHost?.searchStickers(palette, q)
+        }
     }
 
     override fun onEmojiSearchClose() {
@@ -1693,12 +1902,22 @@ class NoxInputMethodService : InputMethodService(),
     }
 
     private fun closeEmojiSearch(backToEmojiPanel: Boolean) {
+        val target = mediaSearchTarget
         isEmojiSearchMode = false
+        mediaSearchTarget = 0
         emojiSearchQuery.clear()
         emojiSearchBar?.visibility = View.GONE
         topStrip?.visibility = View.VISIBLE
         topStrip?.applyTheme(palette, ToolPanelType.NONE)
-        if (backToEmojiPanel) openPanel(ToolPanelType.EMOJI)
+        if (backToEmojiPanel) {
+            openPanel(
+                when (target) {
+                    1 -> ToolPanelType.GIF
+                    2 -> ToolPanelType.STICKER
+                    else -> ToolPanelType.EMOJI
+                }
+            )
+        }
     }
 
     private fun openTranslateMode() {
@@ -1854,7 +2073,10 @@ class NoxInputMethodService : InputMethodService(),
             kb.visibility = View.GONE
             host.visibility = View.VISIBLE
             when (panel) {
-                ToolPanelType.MENU -> host.showMenu(palette, activeLayout, oneHandedMode, floatingMode)
+                ToolPanelType.MENU -> {
+                    host.setToggleStates(incognitoNow, settings.seniorMode)
+                    host.showMenu(palette, activeLayout, oneHandedMode, floatingMode)
+                }
                 ToolPanelType.EMOJI -> host.showEmoji(palette)
                 ToolPanelType.GIF -> host.showGif(palette)
                 ToolPanelType.STICKER -> host.showStickers(palette)
@@ -1887,6 +2109,8 @@ class NoxInputMethodService : InputMethodService(),
                     host.showVoice(palette, "Tap the 3D orb to speak (${activeLayout.spaceLabel})", false)
                     startVoiceRecognition()
                 }
+                ToolPanelType.PHRASES -> host.showPhrases(palette, com.nox.keyboard.data.QuickPhraseStore.getAll(this))
+                ToolPanelType.CALCULATOR -> host.showCalculator(palette)
                 ToolPanelType.NONE -> Unit
             }
         }
@@ -1943,6 +2167,10 @@ class NoxInputMethodService : InputMethodService(),
         updateSuggestions()
     }
 
+    private fun canLearn(): Boolean = settings.learnUserWords && !isSensitiveField && !incognitoNow
+
+    private fun canCountStats(): Boolean = !isSensitiveField && !incognitoNow
+
     private fun commitComposingIfNeeded(learn: Boolean) {
         val ic = currentInputConnection ?: return
         if (pendingPreKar != null) {
@@ -1952,15 +2180,47 @@ class NoxInputMethodService : InputMethodService(),
         if (composingRaw.isEmpty()) return
         val raw = composingRaw.toString()
         composingRaw.clear()
-        val finalWord = if (activeLayout == KeyboardLayoutId.BN_AVRO) {
+        var finalWord = if (activeLayout == KeyboardLayoutId.BN_AVRO) {
             AvroPhoneticEngine.transliterate(raw)
         } else {
             raw
         }
+        // English auto-correct (only "sure" fixes) when the word is finished with space / punctuation
+        val grammarOn = learn && activeLayout == KeyboardLayoutId.ENGLISH && settings.grammarCheck &&
+            !isSensitiveField && settings.typingFontId == "normal"
+        var corrected = false
+        if (grammarOn) {
+            com.nox.keyboard.engine.EnglishGrammarFixer.autoCorrect(raw)?.let { fix ->
+                finalWord = fix
+                corrected = true
+            }
+        }
         ic.commitText(finalWord, 1)
+        lastAutoCorrect = if (corrected) raw to finalWord else null
+        if (grammarOn) applyArticleFix(finalWord)
+        if (grammarOn && com.nox.keyboard.engine.EnglishGrammarFixer.isRepeatedWord(lastCommittedWord, finalWord)) {
+            topStrip?.showStatusPill("Repeated word: “$finalWord $finalWord”")
+        }
         lastCommittedWord = finalWord
-        if (learn && !isSensitiveField && settings.learnUserWords) {
+        if (learn && canLearn()) {
             userDictStore.learnWord(finalWord)
+        }
+        if (learn && canCountStats()) com.nox.keyboard.data.TypingStatsStore.onWord(this)
+    }
+
+    /** "a apple" → "an apple", "an book" → "a book" (right after the word is finished). */
+    private fun applyArticleFix(word: String) {
+        val ic = currentInputConnection ?: return
+        val before = runCatching { ic.getTextBeforeCursor(word.length + 5, 0)?.toString() }.getOrNull() ?: return
+        val m = Regex("(^|\\s)(a|an|A|An|AN) " + Regex.escape(word) + "$").find(before) ?: return
+        val article = m.groupValues[2]
+        val fix = com.nox.keyboard.engine.EnglishGrammarFixer.articleFix(article, word) ?: return
+        val fixed = if (article == "AN") fix.uppercase() else fix
+        runCatching {
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(article.length + 1 + word.length, 0)
+            ic.commitText("$fixed $word", 1)
+            ic.endBatchEdit()
         }
     }
 
@@ -1976,6 +2236,7 @@ class NoxInputMethodService : InputMethodService(),
 
     private fun updateSuggestions() {
         val strip = topStrip ?: return
+        specialSuggestions.clear()
         if (!settings.showSuggestions || isSensitiveField || activePanel != ToolPanelType.NONE) {
             strip.showSuggestions(emptyList(), isActivelyComposing = false)
             return
@@ -1989,23 +2250,136 @@ class NoxInputMethodService : InputMethodService(),
             strip.showSuggestions(emptyList(), isActivelyComposing = false)
             return
         }
-        val words = suggestionEngine.getSuggestions(
+        val base = suggestionEngine.getSuggestions(
             composingRaw = composingRaw.toString(),
             previousWord = lastCommittedWord,
             layoutId = activeLayout,
             allowNextWord = settings.nextWordPrediction,
             textBeforeCursor = beforeText
         )
-        strip.showSuggestions(words, isActivelyComposing = composingRaw.isNotEmpty() || isMathExpr)
+        val words = runCatching { decorateSuggestions(base, beforeText, isMathExpr) }.getOrDefault(base)
+        strip.showSuggestions(words, isActivelyComposing = composingRaw.isNotEmpty() || isMathExpr || specialSuggestions.isNotEmpty())
+    }
+
+    /** Arrow-key row (optional) and the 🕶 Incognito mark on the space bar. */
+    private fun decorateRows(rows: List<List<KeySpec>>): List<List<KeySpec>> {
+        var out = rows
+        if (settings.arrowRow && symbolPage in 0..2 && out.size >= 2) {
+            val arrows = listOf(
+                KeySpec(label = "⇤", action = KeyAction.CURSOR_HOME, weight = 1f, isFunctional = true),
+                KeySpec(label = "←", action = KeyAction.CURSOR_LEFT, weight = 1.25f, isFunctional = true),
+                KeySpec(label = "↑", action = KeyAction.CURSOR_UP, weight = 1.25f, isFunctional = true),
+                KeySpec(label = "↓", action = KeyAction.CURSOR_DOWN, weight = 1.25f, isFunctional = true),
+                KeySpec(label = "→", action = KeyAction.CURSOR_RIGHT, weight = 1.25f, isFunctional = true),
+                KeySpec(label = "⇥", action = KeyAction.CURSOR_END, weight = 1f, isFunctional = true)
+            )
+            out = out.dropLast(1) + listOf(arrows) + listOf(out.last())
+        }
+        if (incognitoNow && symbolPage == 0) {
+            out = out.map { row ->
+                row.map { k -> if (k.action == KeyAction.SPACE) k.copy(label = "🕶 ${k.label}") else k }
+            }
+        }
+        return out
+    }
+
+    private fun isEmojiChip(s: String): Boolean = s.isNotEmpty() && s.none { it.isLetterOrDigit() } && s.length <= 12
+
+    /**
+     * v1.2.0 extras on top of the normal suggestions:
+     * grammar fix first, emoji that keeps your word ("love" → "love ❤️"),
+     * Bangla date / month / number converter.
+     */
+    private fun decorateSuggestions(base: List<String>, beforeText: String, isMathExpr: Boolean): List<String> {
+        val raw = composingRaw.toString()
+        val out = ArrayList<String>(base)
+
+        // 1. English spelling fix goes first
+        if (raw.isNotEmpty() && activeLayout == KeyboardLayoutId.ENGLISH && settings.grammarCheck) {
+            com.nox.keyboard.engine.EnglishGrammarFixer.suggestFix(raw)?.let { fix ->
+                if (fix != raw) {
+                    out.remove(fix)
+                    out.add(0, fix)
+                }
+            }
+        }
+
+        // 2. Emoji chips keep the typed word: "love" + ❤️ → "love ❤️ "
+        if (raw.isNotEmpty()) {
+            out.filter { isEmojiChip(it) }.forEach { emo ->
+                specialSuggestions[emo] = {
+                    commitComposingIfNeeded(learn = true)
+                    currentInputConnection?.commitText(" $emo ", 1)
+                    if (canCountStats()) com.nox.keyboard.data.TypingStatsStore.onEmoji(this)
+                }
+            }
+        }
+
+        // 3. Avro (Gboard style): the English word you typed is always one tap away — no layout switch needed
+        if (raw.length >= 2 && activeLayout == KeyboardLayoutId.BN_AVRO && raw.all { it in 'a'..'z' || it in 'A'..'Z' }) {
+            val english = raw
+            if (english !in out) {
+                specialSuggestions[english] = {
+                    composingRaw.clear()
+                    pendingPreKar = null
+                    currentInputConnection?.commitText("$english ", 1)
+                    lastCommittedWord = english
+                    if (canCountStats()) com.nox.keyboard.data.TypingStatsStore.onWord(this)
+                }
+                // Keep it as the 3rd chip so the Bangla words stay first
+                out.add(minOf(2, out.size), english)
+            }
+        }
+
+        // 4. Bangla converter
+        if (settings.banglaConverter) {
+            if (raw.isNotEmpty()) {
+                val conv = com.nox.keyboard.engine.BanglaConverter.suggestionsFor(raw)
+                if (conv.isNotEmpty()) {
+                    conv.forEach { c ->
+                        specialSuggestions[c] = {
+                            composingRaw.clear()
+                            pendingPreKar = null
+                            currentInputConnection?.commitText("$c ", 1)
+                            lastCommittedWord = c
+                        }
+                    }
+                    val insertAt = if (out.isEmpty()) 0 else 1
+                    conv.asReversed().forEach { c ->
+                        out.remove(c)
+                        out.add(insertAt.coerceAtMost(out.size), c)
+                    }
+                }
+            } else if (!isMathExpr) {
+                val token = com.nox.keyboard.engine.BanglaConverter.trailingNumber(beforeText)
+                val converted = token?.let { com.nox.keyboard.engine.BanglaConverter.convertNumber(it) }
+                val tokenIsBangla = token?.any { it in '০'..'৯' } == true
+                if (token != null && converted != null && (activeLayout.isBengali || tokenIsBangla)) {
+                    specialSuggestions[converted] = {
+                        currentInputConnection?.let { ic ->
+                            ic.beginBatchEdit()
+                            ic.deleteSurroundingText(token.length, 0)
+                            ic.commitText(converted, 1)
+                            ic.endBatchEdit()
+                        }
+                    }
+                    out.remove(converted)
+                    out.add(0, converted)
+                }
+            }
+        }
+        return out.distinct().take(4)
     }
 
     private fun refreshKeyboardUi() {
-        val rows = BengaliLayouts.buildRows(
-            layoutId = activeLayout,
-            shifted = shifted || capsLocked,
-            symbolPage = symbolPage,
-            showNumberRow = settings.numberRow,
-            actionLabel = editorActionLabel
+        val rows = decorateRows(
+            BengaliLayouts.buildRows(
+                layoutId = activeLayout,
+                shifted = shifted || capsLocked,
+                symbolPage = symbolPage,
+                showNumberRow = settings.numberRow,
+                actionLabel = editorActionLabel
+            )
         )
         rootContainer?.apply {
             setBackgroundColor(if (floatingMode) 0x00000000 else palette.keyboardBg)

@@ -29,8 +29,64 @@ object StylishFontEngine {
         StylishFontSpec("squared", "Dark Squared", "🅽🅾🆇 🅺🅴🆈🅱🅾🅰🆁🅳 123"),
         StylishFontSpec("wide", "Aesthetic Wide", "Ｎｏｘ Ｋｅｙｂｏａｒｄ １２３"),
         StylishFontSpec("small_caps", "Small Caps", "Nᴏx Kᴇʏʙᴏᴀʀᴅ 123"),
-        StylishFontSpec("upside_down", "Upside Down", "uox ʞǝʎboɐɹp 123")
+        StylishFontSpec("upside_down", "Upside Down", "uox ʞǝʎboɐɹp 123"),
+        // ===== v1.2.0: 20 new styles =====
+        StylishFontSpec("sans", "Clean Sans", "𝖭𝗈𝗑 𝖪𝖾𝗒𝖻𝗈𝖺𝗋𝖽 𝟣𝟤𝟥"),
+        StylishFontSpec("sans_bold_italic", "Bold Italic Sans", "𝙉𝙤𝙭 𝙆𝙚𝙮𝙗𝙤𝙖𝙧𝙙 123"),
+        StylishFontSpec("bubble_dark", "Dark Bubble", "🅝🅞🅧 🅚🅔🅨🅑🅞🅐🅡🅓 ➊➋➌"),
+        StylishFontSpec("squared_outline", "Outline Squared", "🄽🄾🅇 🄺🄴🅈🄱🄾🄰🅁🄳 123"),
+        StylishFontSpec("parenthesized", "Parenthesized", "⒩⒪⒳ ⒦⒠⒴⒝⒪⒜⒭⒟ ⑴⑵⑶"),
+        StylishFontSpec("superscript", "Tiny Superscript", "ᴺᵒˣ ᴷᵉʸᵇᵒᵃʳᵈ ¹²³"),
+        StylishFontSpec("strike", "Strikethrough", "N̶o̶x̶ K̶e̶y̶b̶o̶a̶r̶d̶"),
+        StylishFontSpec("underline", "Underline", "N̲o̲x̲ K̲e̲y̲b̲o̲a̲r̲d̲"),
+        StylishFontSpec("double_underline", "Double Underline", "N̳o̳x̳ K̳e̳y̳b̳o̳a̳r̳d̳"),
+        StylishFontSpec("slash", "Slashed", "N̸o̸x̸ K̸e̸y̸b̸o̸a̸r̸d̸"),
+        StylishFontSpec("overline", "Overline", "N̅o̅x̅ K̅e̅y̅b̅o̅a̅r̅d̅"),
+        StylishFontSpec("wavy", "Wavy", "N̰o̰x̰ K̰ḛy̰b̰o̰a̰r̰d̰"),
+        StylishFontSpec("sparkle", "Sparkle", "N҉o҉x҉ K҉e҉y҉b҉o҉a҉r҉d҉"),
+        StylishFontSpec("hearts", "Hearts", "N♥o♥x♥ K♥e♥y♥b♥o♥a♥r♥d♥"),
+        StylishFontSpec("stars", "Stars", "N★o★x★ K★e★y★b★o★a★r★d★"),
+        StylishFontSpec("brackets", "Lenticular", "【N】【o】【x】 【K】【e】【y】"),
+        StylishFontSpec("asian", "Asian Style", "几ㄖ乂 Ҝ乇ㄚ乃ㄖ卂尺ᗪ"),
+        StylishFontSpec("currency", "Currency", "₦Ø₴ ₭ɆɎ฿Ø₳ⱤĐ"),
+        StylishFontSpec("greek", "Greek Look", "ИσЖ ҜΣΨβσΛЯD"),
+        StylishFontSpec("mirror", "Mirror", "ᴎox ʞɘγdoɒɿb")
     )
+
+    private val superscriptMap = mapOf(
+        'a' to "ᵃ", 'b' to "ᵇ", 'c' to "ᶜ", 'd' to "ᵈ", 'e' to "ᵉ", 'f' to "ᶠ", 'g' to "ᵍ", 'h' to "ʰ",
+        'i' to "ⁱ", 'j' to "ʲ", 'k' to "ᵏ", 'l' to "ˡ", 'm' to "ᵐ", 'n' to "ⁿ", 'o' to "ᵒ", 'p' to "ᵖ",
+        'q' to "ᑫ", 'r' to "ʳ", 's' to "ˢ", 't' to "ᵗ", 'u' to "ᵘ", 'v' to "ᵛ", 'w' to "ʷ", 'x' to "ˣ",
+        'y' to "ʸ", 'z' to "ᶻ",
+        'A' to "ᴬ", 'B' to "ᴮ", 'C' to "ᶜ", 'D' to "ᴰ", 'E' to "ᴱ", 'F' to "ᶠ", 'G' to "ᴳ", 'H' to "ᴴ",
+        'I' to "ᴵ", 'J' to "ᴶ", 'K' to "ᴷ", 'L' to "ᴸ", 'M' to "ᴹ", 'N' to "ᴺ", 'O' to "ᴼ", 'P' to "ᴾ",
+        'Q' to "ᑫ", 'R' to "ᴿ", 'S' to "ˢ", 'T' to "ᵀ", 'U' to "ᵁ", 'V' to "ⱽ", 'W' to "ᵂ", 'X' to "ˣ",
+        'Y' to "ʸ", 'Z' to "ᶻ",
+        '0' to "⁰", '1' to "¹", '2' to "²", '3' to "³", '4' to "⁴", '5' to "⁵", '6' to "⁶", '7' to "⁷",
+        '8' to "⁸", '9' to "⁹", '+' to "⁺", '-' to "⁻", '=' to "⁼", '(' to "⁽", ')' to "⁾"
+    )
+
+    private const val ASIAN_LOWER = "卂乃匚ᗪ乇千Ꮆ卄丨ﾌҜㄥ爪几ㄖ卩Ɋ尺丂ㄒㄩᐯ山乂ㄚ乙"
+    private const val CURRENCY_UPPER = "₳฿₵Đ€₣₲ⱧłJ₭Ⱡ₥₦Ø₱QⱤ₴₮ɄV₩ӾɎⱫ"
+    private const val GREEK_UPPER = "ΛβCDΣFGΉIJҜLMИσPQЯSTUVШЖΨZ"
+    private val mirrorMap = mapOf(
+        'a' to "ɒ", 'b' to "d", 'c' to "ɔ", 'd' to "b", 'e' to "ɘ", 'f' to "Ꮈ", 'g' to "ǫ", 'h' to "ʜ",
+        'j' to "ꞁ", 'k' to "ʞ", 'n' to "ᴎ", 'p' to "q", 'q' to "p", 'r' to "ɿ", 's' to "ꙅ", 't' to "ƚ",
+        'y' to "γ", 'z' to "z", 'B' to "ᗺ", 'C' to "Ɔ", 'D' to "ᗡ", 'E' to "Ǝ", 'F' to "ꟻ", 'G' to "Ꭾ",
+        'J' to "Ⴑ", 'K' to "ꓘ", 'L' to "⅃", 'N' to "И", 'P' to "ꟼ", 'Q' to "Ọ", 'R' to "Я", 'S' to "Ꙅ", 'Z' to "Z"
+    )
+
+    private fun combining(ch: Char, mark: String): String =
+        if (ch.isWhitespace()) ch.toString() else ch.toString() + mark
+
+    private fun between(ch: Char, sep: String): String =
+        if (ch.isWhitespace()) ch.toString() else ch.toString() + sep
+
+    private fun letterIndex(ch: Char): Int = when (ch) {
+        in 'a'..'z' -> ch.code - 'a'.code
+        in 'A'..'Z' -> ch.code - 'A'.code
+        else -> -1
+    }
 
     private val smallCapsMap = mapOf(
         'a' to 'ᴀ', 'b' to 'ʙ', 'c' to 'ᴄ', 'd' to 'ᴅ', 'e' to 'ᴇ', 'f' to 'ꜰ', 'g' to 'ɢ',
@@ -97,6 +153,43 @@ object StylishFontEngine {
             }
             "small_caps" -> smallCapsMap[ch]?.toString() ?: ch.toString()
             "upside_down" -> upsideDownMap[ch]?.toString() ?: ch.toString()
+            "sans" -> mapMath(ch, 0x1D5A0, 0x1D5BA, 0x1D7E2)
+            "sans_bold_italic" -> mapMath(ch, 0x1D63C, 0x1D656, null)
+            "bubble_dark" -> when (ch) {
+                in 'A'..'Z' -> String(Character.toChars(0x1F150 + (code - 'A'.code)))
+                in 'a'..'z' -> String(Character.toChars(0x1F150 + (code - 'a'.code)))
+                in '1'..'9' -> (0x2776 + (code - '1'.code)).toChar().toString()
+                '0' -> "⓿"
+                else -> ch.toString()
+            }
+            "squared_outline" -> when (ch) {
+                in 'A'..'Z' -> String(Character.toChars(0x1F130 + (code - 'A'.code)))
+                in 'a'..'z' -> String(Character.toChars(0x1F130 + (code - 'a'.code)))
+                else -> ch.toString()
+            }
+            "parenthesized" -> when (ch) {
+                in 'a'..'z' -> (0x249C + (code - 'a'.code)).toChar().toString()
+                in 'A'..'Z' -> (0x249C + (code - 'A'.code)).toChar().toString()
+                in '1'..'9' -> (0x2474 + (code - '1'.code)).toChar().toString()
+                else -> ch.toString()
+            }
+            "superscript" -> superscriptMap[ch] ?: ch.toString()
+            "strike" -> combining(ch, "\u0336")
+            "underline" -> combining(ch, "\u0332")
+            "double_underline" -> combining(ch, "\u0333")
+            "slash" -> combining(ch, "\u0338")
+            "overline" -> combining(ch, "\u0305")
+            "wavy" -> combining(ch, "\u0330")
+            "sparkle" -> combining(ch, "\u0489")
+            "hearts" -> between(ch, "♥")
+            "stars" -> between(ch, "★")
+            "brackets" -> if (ch.isWhitespace()) ch.toString() else "【$ch】"
+            "asian" -> letterIndex(ch).let { i -> if (i >= 0) ASIAN_LOWER[i].toString() else ch.toString() }
+            "currency" -> letterIndex(ch).let { i -> if (i >= 0) CURRENCY_UPPER[i].toString() else ch.toString() }
+            "greek" -> letterIndex(ch).let { i ->
+                if (i < 0) ch.toString() else if (ch.isLowerCase() && ch in "aeo") mapOf('a' to "α", 'e' to "ε", 'o' to "σ")[ch]!! else GREEK_UPPER[i].toString()
+            }
+            "mirror" -> mirrorMap[ch] ?: ch.toString()
             else -> ch.toString()
         }
     }

@@ -113,13 +113,16 @@ fun ThemeStudioScreen(
     }
 
     val proLockActive = CloudThemeRepository.isConfigured() && !isProUnlocked
-    fun isLocked(id: String) = proLockActive && NoxPremiumThemes.isPro(id)
+    val dailyFreeId = remember { NoxPremiumThemes.dailyFreeThemeId() }
+    var giftedIds by remember { mutableStateOf(CloudThemeRepository.giftedThemes(context)) }
+    var trialUsed by remember { mutableStateOf(CloudThemeRepository.trialUsed(context)) }
+    fun isLocked(id: String) = proLockActive && NoxPremiumThemes.isPro(id) && id != dailyFreeId && id !in giftedIds
 
     val previewSettings = remember(settings, pendingThemeId) {
         settings.copy(themeId = pendingThemeId)
     }
     val previewPalette = remember(previewSettings) {
-        NoxThemeCatalog.resolve(context, previewSettings)
+        NoxThemeCatalog.resolve(context, previewSettings, forPreview = true)
     }
 
     val previewBitmap: Bitmap? = remember(settings.customPhotoUri, pendingThemeId) {
@@ -320,6 +323,71 @@ fun ThemeStudioScreen(
                         }
                     }
 
+                    // ===== v1.2.0: Theme of the day + free Pro trial =====
+                    dailyFreeId?.let { NoxPremiumThemes.byId[it] }?.let { daily ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Brush.horizontalGradient(listOf(Color(0x33F5C451), Color(0x228B5CF6))))
+                                .border(1.dp, Color(0x66F5C451), RoundedCornerShape(18.dp))
+                                .clickable {
+                                    pendingThemeId = daily.id
+                                    appliedNotice = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("🎁", fontSize = 24.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Free PRO theme of the day", color = Color(0xFFF5C451), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${daily.name} — apply it today and keep it forever. A new one every day!",
+                                    color = Color(0xFFCBD5E1),
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                            Text("Try ›", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (proLockActive && !trialUsed) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Brush.horizontalGradient(listOf(Color(0xFFD946EF), Color(0xFF6366F1), Color(0xFF06B6D4))))
+                                .clickable {
+                                    if (CloudThemeRepository.startProTrial(context)) {
+                                        trialUsed = true
+                                        isProUnlocked = CloudThemeRepository.isProUnlocked(context)
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Pro trial started — all Pro themes are free for ${CloudThemeRepository.TRIAL_DAYS} days!",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("👑", fontSize = 24.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Try all PRO themes free for ${CloudThemeRepository.TRIAL_DAYS} days", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("One-time trial on this phone. No payment needed.", color = Color(0xFFE0E7FF), fontSize = 11.5.sp)
+                            }
+                            Text("Start", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    } else if (CloudThemeRepository.isTrialActive(context)) {
+                        Text(
+                            "👑 Pro trial active — ${CloudThemeRepository.trialDaysLeft(context)} day(s) left",
+                            color = Color(0xFFF5C451),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -353,6 +421,7 @@ fun ThemeStudioScreen(
                                         selected = selected,
                                         is3dBadge = pal.animatedStyle != null || pal.isPure3dGlossy,
                                         badgeLabel = when {
+                                            pal.id == dailyFreeId && proLockActive -> "🎁 FREE TODAY"
                                             isLocked(pal.id) -> "🔒 PRO"
                                             NoxPremiumThemes.isPro(pal.id) -> "PRO"
                                             pal.isPure3dGlossy -> "3D"
@@ -930,6 +999,10 @@ fun ThemeStudioScreen(
                             redeemStatus = ""
                             showRedeemDialog = true
                         } else {
+                            if (proLockActive && pendingThemeId == dailyFreeId) {
+                                CloudThemeRepository.keepDailyGift(context, pendingThemeId)
+                                giftedIds = CloudThemeRepository.giftedThemes(context)
+                            }
                             scope.launch {
                                 prefsRepo.updateString(NoxPreferencesRepository.Keys.THEME_ID, pendingThemeId)
                             }
@@ -1034,9 +1107,10 @@ private fun MiniKeyboardThemeTile(
             MiniThemeKeyRow(listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"), palette, sidePad = 6)
             MiniThemeKeyRow(listOf("⬆", "Z", "X", "C", "V", "B", "N", "M", "⌫"), palette)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                MiniThemeKey("?123", Modifier.weight(1.4f), Color(palette.functionalKeyBg), Color(palette.keyText))
-                MiniThemeKey("English", Modifier.weight(3.2f), Color(palette.keyBg), Color(palette.keyText))
-                MiniThemeKey("↵", Modifier.weight(1.4f), Color(palette.actionKeyBg), Color(palette.actionKeyText))
+                val glow = palette.neonGlow?.let { Color(it) }
+                MiniThemeKey("?123", Modifier.weight(1.4f), Color(palette.functionalKeyBg), Color(palette.keyText), glow)
+                MiniThemeKey("English", Modifier.weight(3.2f), Color(palette.keyBg), Color(palette.keyText), glow)
+                MiniThemeKey("↵", Modifier.weight(1.4f), Color(palette.actionKeyBg), Color(palette.actionKeyText), glow)
             }
         }
 
@@ -1083,19 +1157,21 @@ private fun MiniThemeKeyRow(keys: List<String>, palette: NoxThemePalette, sidePa
                 label = k,
                 modifier = Modifier.weight(1f),
                 bg = Color(if (isFunc) palette.functionalKeyBg else palette.keyBg),
-                fg = Color(palette.keyText)
+                fg = Color(palette.keyText),
+                glow = palette.neonGlow?.let { Color(it) }
             )
         }
     }
 }
 
 @Composable
-private fun MiniThemeKey(label: String, modifier: Modifier, bg: Color, fg: Color) {
+private fun MiniThemeKey(label: String, modifier: Modifier, bg: Color, fg: Color, glow: Color? = null) {
     Box(
         modifier = modifier
             .height(17.dp)
             .clip(RoundedCornerShape(4.dp))
-            .background(bg),
+            .background(bg)
+            .then(if (glow != null) Modifier.border(0.8.dp, glow, RoundedCornerShape(4.dp)) else Modifier),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = fg, fontSize = 7.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)

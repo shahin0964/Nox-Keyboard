@@ -18,8 +18,9 @@ object NoxPremiumThemes {
     const val GLOSSY = "Glossy 3D"
     const val BANGLADESH = "Bangladesh"
     const val PASTEL = "Pastel"
+    const val NEON = "Neon Glow"
 
-    val collections: List<String> = listOf(LUXE, LIVE, GLOSSY, BANGLADESH, PASTEL)
+    val collections: List<String> = listOf(NEON, LUXE, LIVE, GLOSSY, BANGLADESH, PASTEL)
 
     private fun luminance(c: Int): Double =
         (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0
@@ -45,7 +46,10 @@ object NoxPremiumThemes {
         glow: Long? = null,
         style: String? = null,
         glossy: Boolean = false,
-        gradient: List<Long>? = null
+        gradient: List<Long>? = null,
+        neon: Long? = null,
+        rainbow: Boolean = false,
+        textColor: Long? = null
     ): NoxThemePalette {
         val bgC = bg.toInt()
         val keyC = key.toInt()
@@ -53,7 +57,7 @@ object NoxPremiumThemes {
         val glowC = glow?.toInt() ?: blend(accentC, Color.WHITE, 0.35f)
         val darkKeys = luminance(keyC) < 0.55
         val darkBg = luminance(bgC) < 0.5
-        val text = if (darkKeys) 0xFFF8FAFC.toInt() else 0xFF111827.toInt()
+        val text = textColor?.toInt() ?: if (darkKeys) 0xFFF8FAFC.toInt() else 0xFF111827.toInt()
         val hint = if (darkKeys) blend(glowC, Color.WHITE, 0.45f) else blend(text, keyC, 0.45f)
         val func = blend(bgC, keyC, 0.62f)
         val translucent = style != null
@@ -78,7 +82,9 @@ object NoxPremiumThemes {
             is3d = style != null || glossy,
             isPure3dGlossy = glossy,
             bgGradient = gradient?.map { it.toInt() },
-            collection = collection
+            collection = collection,
+            neonGlow = neon?.toInt(),
+            neonRainbow = rainbow
         )
     }
 
@@ -162,7 +168,42 @@ object NoxPremiumThemes {
         theme("pr_p_cloud", "Cloud Grey", PASTEL, 0xFFE5E7EB, 0xFFFFFFFF, 0xFF374151, gradient = listOf(0xFFF1F2F4, 0xFFD9DCE1))
     )
 
-    val all: List<NoxThemePalette> = luxe + live + glossy3d + bangladesh + pastel
+    // ==================== NEON GLOW (v1.2.0 — glowing key outlines, all PRO) ====================
+    private val neon = listOf(
+        // Hero-inspired colour moods (original designs, no characters or logos)
+        theme("pr_n_crimson_web", "Crimson Web", NEON, 0xFF0E0204, 0xFF1A0508, 0xFFFF1E2D, 0xFFFF4D57, style = "spider", gradient = listOf(0xFF2A0509, 0xFF070102), neon = 0xFFFF2233, textColor = 0xFFFFE4E6),
+        theme("pr_n_violet_storm", "Violet Storm", NEON, 0xFF0A0416, 0xFF150A2A, 0xFF9D4DFF, 0xFFC4A1FF, style = "orb", gradient = listOf(0xFF1C0B3A, 0xFF05020C), neon = 0xFF8B3DFF, textColor = 0xFFF3E8FF),
+        theme("pr_n_red_gold", "Red Gold Tech", NEON, 0xFF120305, 0xFF2A070B, 0xFFF5B83D, 0xFFFFD27A, style = "orb", gradient = listOf(0xFF3A080E, 0xFF0B0203), neon = 0xFFFF3B30, textColor = 0xFFFFF4E0),
+        theme("pr_n_navy_star", "Navy Star", NEON, 0xFF030B1E, 0xFF0A1838, 0xFF2F7BFF, 0xFFE2E8F0, style = "stars", gradient = listOf(0xFF0A1D4A, 0xFF02060F), neon = 0xFF2F86FF, textColor = 0xFFEFF6FF),
+        theme("pr_n_emerald_gold", "Emerald Gold", NEON, 0xFF021208, 0xFF061F10, 0xFFE8B931, 0xFF4ADE80, style = "fireflies", gradient = listOf(0xFF07301A, 0xFF010804), neon = 0xFF1FFF6A, textColor = 0xFFDCFCE7),
+        theme("pr_n_golden_neon", "Golden Neon", NEON, 0xFF0D0A02, 0xFF1C1604, 0xFFFFD21F, 0xFFFFE98A, style = "orb", gradient = listOf(0xFF2A2005, 0xFF060401), neon = 0xFFFFCC00, textColor = 0xFFFFF7D6),
+        theme("pr_n_thunder_blue", "Thunder Blue", NEON, 0xFF020A1A, 0xFF071733, 0xFF29B6FF, 0xFF7DD3FC, style = "lightning", gradient = listOf(0xFF06224A, 0xFF01050D), neon = 0xFF1EA7FF, textColor = 0xFFE0F2FE),
+        // Neon frame collection
+        theme("pr_n_red_neon", "Red Neon", NEON, 0xFF0A0A0C, 0xFF16161A, 0xFFFF1F3D, 0xFFFF6B7D, gradient = listOf(0xFF1A0A0D, 0xFF050506), neon = 0xFFFF1F3D),
+        theme("pr_n_blue_neon", "Blue Neon", NEON, 0xFF030A1A, 0xFF0B1630, 0xFF1E90FF, 0xFF7CC4FF, gradient = listOf(0xFF0A1A3C, 0xFF02060E), neon = 0xFF1E90FF),
+        theme("pr_n_royal_gold", "Royal Gold", NEON, 0xFF0A0804, 0xFF17130A, 0xFFE9B949, 0xFFFFE08A, gradient = listOf(0xFF231B09, 0xFF050402), neon = 0xFFE6B13E, textColor = 0xFFFFF1C9),
+        theme("pr_n_lavender_bloom", "Lavender Blossom", NEON, 0xFFD9C8FA, 0xFFF4EEFF, 0xFF8B5CF6, 0xFFC4B5FD, style = "sakura", gradient = listOf(0xFFE9DFFF, 0xFFC9B3F5), neon = 0xFFB794F6, textColor = 0xFF5B21B6),
+        theme("pr_n_rgb", "RGB Gamer", NEON, 0xFF05050A, 0xFF101018, 0xFF14F1D9, 0xFFFF3DF0, style = "orb", gradient = listOf(0xFF0E0E1C, 0xFF030305), neon = 0xFFFF3DF0, rainbow = true),
+        theme("pr_n_ice_crystal", "Ice Crystal", NEON, 0xFF0B3B73, 0xFF1D5FA8, 0xFF38BDF8, 0xFFE0F2FE, style = "snow", gradient = listOf(0xFF1B5FAE, 0xFF07264D), neon = 0xFFBDE6FF, textColor = 0xFFFFFFFF),
+        theme("pr_n_green_neon", "Green Neon", NEON, 0xFF030C05, 0xFF0B160D, 0xFF22E55B, 0xFF86FFA8, gradient = listOf(0xFF0A2410, 0xFF010402), neon = 0xFF1EEA55),
+        theme("pr_n_marble_gold", "Marble Gold", NEON, 0xFFF4F1EA, 0xFFFFFDF8, 0xFFC9A24A, 0xFFE6CF8F, gradient = listOf(0xFFFBF9F4, 0xFFE7E1D3), neon = 0xFFD4AF37, textColor = 0xFF1F1A10),
+        theme("pr_n_galaxy_purple", "Galaxy Purple", NEON, 0xFF0B0623, 0xFF1A1145, 0xFF8B5CF6, 0xFF60A5FA, style = "stars", gradient = listOf(0xFF2A1466, 0xFF050214), neon = 0xFF7C5CFF)
+    )
+
+    // ==================== GEL 3D (v1.2.0 — glossy gel keys, all PRO) ====================
+    private val gel3d = listOf(
+        theme("pr_g_ocean_gel", "Ocean Gel 3D", GLOSSY, 0xFF081A2E, 0xFF14304F, 0xFF0EA5E9, 0xFF38BDF8, glossy = true, gradient = listOf(0xFF10304F, 0xFF050F1C)),
+        theme("pr_g_carbon", "Carbon 3D", GLOSSY, 0xFF111214, 0xFF26282C, 0xFF6B7280, 0xFFD1D5DB, glossy = true, gradient = listOf(0xFF1F2124, 0xFF0A0A0B)),
+        theme("pr_g_pure_white", "Pure White 3D", GLOSSY, 0xFFE6E9EE, 0xFFFFFFFF, 0xFF1A73E8, 0xFF93C5FD, glossy = true, gradient = listOf(0xFFF3F5F8, 0xFFD9DEE5)),
+        theme("pr_g_purple_gel", "Purple Gel 3D", GLOSSY, 0xFF140A24, 0xFF2D1A4A, 0xFF9333EA, 0xFFE879F9, glossy = true, gradient = listOf(0xFF27134A, 0xFF0A0514)),
+        theme("pr_g_green_gel", "Green Gel 3D", GLOSSY, 0xFF04200F, 0xFF0B3D1E, 0xFF22C55E, 0xFF86EFAC, style = "orb", glossy = true, gradient = listOf(0xFF0A3A1C, 0xFF021006)),
+        theme("pr_g_red_gel", "Red Gel 3D", GLOSSY, 0xFF1C0607, 0xFF33100F, 0xFFEF2B2D, 0xFFFCA5A5, glossy = true, gradient = listOf(0xFF2E0B0C, 0xFF0D0303)),
+        theme("pr_g_caramel", "Caramel Cream 3D", GLOSSY, 0xFFE8D3B0, 0xFFFFF4E0, 0xFF3B2A1C, 0xFFB98B54, glossy = true, gradient = listOf(0xFFF3E4C9, 0xFFDABF92)),
+        theme("pr_g_graphite", "Graphite Stone 3D", GLOSSY, 0xFF1A1B1E, 0xFF34363B, 0xFF9CA3AF, 0xFFE5E7EB, glossy = true, gradient = listOf(0xFF2A2C30, 0xFF101113)),
+        theme("pr_g_cosmic", "Cosmic Blue 3D", GLOSSY, 0xFF0A1240, 0xFF1A2A7A, 0xFF7C3AED, 0xFF60A5FA, style = "orb", glossy = true, gradient = listOf(0xFF1F2D8F, 0xFF3B0F5C))
+    )
+
+    val all: List<NoxThemePalette> = neon + luxe + live + glossy3d + gel3d + bangladesh + pastel
 
     /**
      * Pro themes: the Glossy 3D collection + a few Live favourites. They can always be previewed;
@@ -173,7 +214,22 @@ object NoxPremiumThemes {
         "pr_synthwave", "pr_retro_sunset", "pr_northern_lights", "pr_polar_aurora", "pr_valentine", "pr_golden_fireflies"
     )
 
-    fun isPro(id: String): Boolean = byId[id]?.let { it.collection == GLOSSY || it.id in proLiveIds } ?: false
+    fun isPro(id: String): Boolean = byId[id]?.let { it.collection == GLOSSY || it.collection == NEON || it.id in proLiveIds } ?: false
+
+    /** Every PRO theme, in a stable order (used for the free "theme of the day"). */
+    val proThemes: List<NoxThemePalette> by lazy { all.filter { isPro(it.id) } }
+
+    /**
+     * One PRO theme is free for everyone each day (changes at midnight, phone time).
+     * Applying it keeps it — like a gift — even after the day is over.
+     */
+    fun dailyFreeThemeId(nowMs: Long = System.currentTimeMillis()): String? {
+        val list = proThemes
+        if (list.isEmpty()) return null
+        val tz = java.util.TimeZone.getDefault()
+        val localDay = (nowMs + tz.getOffset(nowMs)) / 86_400_000L
+        return list[(localDay % list.size).toInt()].id
+    }
 
     val byId: Map<String, NoxThemePalette> = all.associateBy { it.id }
 

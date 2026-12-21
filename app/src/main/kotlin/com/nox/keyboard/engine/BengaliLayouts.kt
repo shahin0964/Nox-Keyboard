@@ -19,10 +19,11 @@ object BengaliLayouts {
     fun buildRows(
         layoutId: KeyboardLayoutId,
         shifted: Boolean,
-        symbolPage: Int, // 0 = alpha, 1 = ?123, 2 = =\<, 3 = numpad
+        symbolPage: Int, // 0 = alpha, 1 = ?123, 2 = =\<, 3 = numpad (number fields), 4 = Gboard-style numpad (1234 key)
         showNumberRow: Boolean,
         actionLabel: String
     ): List<List<KeySpec>> {
+        if (symbolPage == 4) return buildThumbNumpad(layoutId.isBengali, actionLabel)
         if (symbolPage == 3) return buildNumpad(actionLabel)
         if (symbolPage == 1) return buildSymbolsPage1(layoutId.isBengali, actionLabel)
         if (symbolPage == 2) return buildSymbolsPage2(layoutId.isBengali, actionLabel)
@@ -198,11 +199,48 @@ object BengaliLayouts {
         val row4 = listOf(
             KeySpec(label = if (isBengali) "কখগ" else "ABC", action = KeyAction.ALPHA, weight = 1.5f, isFunctional = true),
             KeySpec(label = ",", output = ",", weight = 1.0f, isFunctional = true),
-            KeySpec(label = "Space", action = KeyAction.SPACE, weight = 4.5f),
+            // Gboard-style "1234" key: opens a big number pad right under the thumb
+            KeySpec(label = "1234", action = KeyAction.NUMPAD, weight = 1.15f, isFunctional = true),
+            KeySpec(label = "Space", action = KeyAction.SPACE, weight = 3.35f),
             KeySpec(label = if (isBengali) "।" else ".", output = if (isBengali) "।" else ".", hint = if (isBengali) "." else "?", subKeys = listOf(".", "।", "?", "!", ","), weight = 1.0f, isFunctional = true),
             KeySpec(label = actionLabel, action = KeyAction.ENTER, weight = 1.6f, isAction = true)
         )
         return listOf(row1, row2, row3, row4)
+    }
+
+    /**
+     * Gboard-style number pad (opened by the "1234" key on the ?123 page):
+     * big phone-style digits in the middle, handy math symbols on the left,
+     * space / backspace / enter on the right, ABC and ?123 to go back.
+     */
+    private fun buildThumbNumpad(isBengali: Boolean, actionLabel: String): List<List<KeySpec>> {
+        val bnDigit = mapOf(
+            "1" to "১", "2" to "২", "3" to "৩", "4" to "৪", "5" to "৫",
+            "6" to "৬", "7" to "৭", "8" to "৮", "9" to "৯", "0" to "০"
+        )
+        fun side(sym: String, subs: List<String> = emptyList()) =
+            KeySpec(label = sym, output = sym, subKeys = subs, weight = 0.85f, isFunctional = true)
+        fun digit(d: String) = KeySpec(
+            label = d,
+            output = d,
+            hint = if (isBengali) bnDigit[d].orEmpty() else "",
+            subKeys = listOfNotNull(bnDigit[d]),
+            weight = 1.25f
+        )
+        return listOf(
+            listOf(side("+"), side("("), side(")"), digit("1"), digit("2"), digit("3"), KeySpec(label = "-", output = "-", subKeys = listOf("–", "_"), weight = 1.3f, isFunctional = true)),
+            listOf(side("*", listOf("×")), side("/", listOf("÷")), side("=", listOf("≠", "≈")), digit("4"), digit("5"), digit("6"), KeySpec(label = "␣", action = KeyAction.SPACE, weight = 1.3f, isFunctional = true)),
+            listOf(side("#"), side("%", listOf("‰")), side(":"), digit("7"), digit("8"), digit("9"), KeySpec(label = "⌫", action = KeyAction.BACKSPACE, weight = 1.3f, isFunctional = true)),
+            listOf(
+                KeySpec(label = if (isBengali) "কখগ" else "ABC", action = KeyAction.ALPHA, weight = 0.85f, isFunctional = true),
+                KeySpec(label = "?123", action = KeyAction.SYMBOLS, weight = 0.85f, isFunctional = true),
+                side("৳", listOf("$", "€", "£", "₹")),
+                KeySpec(label = ",", output = ",", weight = 1.25f, isFunctional = true),
+                digit("0"),
+                KeySpec(label = ".", output = ".", weight = 1.25f, isFunctional = true),
+                KeySpec(label = actionLabel, action = KeyAction.ENTER, weight = 1.3f, isAction = true)
+            )
+        )
     }
 
     private fun buildSymbolsPage2(isBengali: Boolean, actionLabel: String): List<List<KeySpec>> {

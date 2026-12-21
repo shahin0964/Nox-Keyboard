@@ -31,7 +31,9 @@ enum class ToolPanelType {
     CLIPBOARD,
     TRANSLATE,
     TEXT_EDIT,
-    VOICE
+    VOICE,
+    PHRASES,
+    CALCULATOR
 }
 
 /**

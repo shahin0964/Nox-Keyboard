@@ -71,7 +71,18 @@ data class NoxSettings(
     val clipboardScreenshots: Boolean = false,
     val clipboardRetentionHours: Int = 24,
     val fontStyle: String = "default",
-    val typingFontId: String = "normal"
+    val typingFontId: String = "normal",
+    // ===== v1.2.0 =====
+    val seniorMode: Boolean = false,           // big keys + big letters (on/off)
+    val seniorHighContrast: Boolean = true,    // black/white/yellow colours while Senior mode is on
+    val incognito: Boolean = false,            // learns nothing, saves no clipboard
+    val emojiSuggestions: Boolean = true,      // "love" → ❤️ in the suggestion bar
+    val grammarCheck: Boolean = true,          // English spelling & grammar fixes
+    val banglaConverter: Boolean = true,       // 21 → ২১, December → ডিসেম্বর, "date" → today's date
+    val shortcutsEnabled: Boolean = true,      // text shortcuts ("@@" → email)
+    val arrowRow: Boolean = false,             // ← ↑ ↓ → row above the space bar row
+    val splitMode: String = "auto",            // off / auto (landscape & tablets) / on
+    val keyEffect: String = "none"             // none / ripple / sparks / fire / hearts / stars
 ) {
     fun enabledLayouts(): List<KeyboardLayoutId> {
         val list = mutableListOf<KeyboardLayoutId>()
@@ -124,6 +135,16 @@ class NoxPreferencesRepository(private val context: Context) {
         val CLIPBOARD_RETENTION_HOURS = intPreferencesKey("clipboard_retention_hours")
         val FONT_STYLE = stringPreferencesKey("font_style")
         val TYPING_FONT_ID = stringPreferencesKey("typing_font_id")
+        val SENIOR_MODE = booleanPreferencesKey("senior_mode")
+        val SENIOR_HIGH_CONTRAST = booleanPreferencesKey("senior_high_contrast")
+        val INCOGNITO = booleanPreferencesKey("incognito")
+        val EMOJI_SUGGESTIONS = booleanPreferencesKey("emoji_suggestions")
+        val GRAMMAR_CHECK = booleanPreferencesKey("grammar_check")
+        val BANGLA_CONVERTER = booleanPreferencesKey("bangla_converter")
+        val SHORTCUTS_ENABLED = booleanPreferencesKey("shortcuts_enabled")
+        val ARROW_ROW = booleanPreferencesKey("arrow_row")
+        val SPLIT_MODE = stringPreferencesKey("split_mode")
+        val KEY_EFFECT = stringPreferencesKey("key_effect")
     }
 
     val settingsFlow: Flow<NoxSettings> = context.noxDataStore.data.map { p ->
@@ -165,7 +186,17 @@ class NoxPreferencesRepository(private val context: Context) {
             clipboardScreenshots = p[Keys.CLIPBOARD_SCREENSHOTS] ?: false,
             clipboardRetentionHours = p[Keys.CLIPBOARD_RETENTION_HOURS] ?: 24,
             fontStyle = p[Keys.FONT_STYLE] ?: "default",
-            typingFontId = p[Keys.TYPING_FONT_ID] ?: "normal"
+            typingFontId = p[Keys.TYPING_FONT_ID] ?: "normal",
+            seniorMode = p[Keys.SENIOR_MODE] ?: false,
+            seniorHighContrast = p[Keys.SENIOR_HIGH_CONTRAST] ?: true,
+            incognito = p[Keys.INCOGNITO] ?: false,
+            emojiSuggestions = p[Keys.EMOJI_SUGGESTIONS] ?: true,
+            grammarCheck = p[Keys.GRAMMAR_CHECK] ?: true,
+            banglaConverter = p[Keys.BANGLA_CONVERTER] ?: true,
+            shortcutsEnabled = p[Keys.SHORTCUTS_ENABLED] ?: true,
+            arrowRow = p[Keys.ARROW_ROW] ?: false,
+            splitMode = p[Keys.SPLIT_MODE] ?: "auto",
+            keyEffect = p[Keys.KEY_EFFECT] ?: "none"
         )
     }
 

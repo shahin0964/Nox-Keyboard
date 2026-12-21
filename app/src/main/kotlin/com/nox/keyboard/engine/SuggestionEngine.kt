@@ -8,6 +8,13 @@ class SuggestionEngine(private val userStore: UserDictionaryStore?) {
     @Volatile
     private var contactNames: List<String> = emptyList()
 
+    /** v1.2.0 switches (Pro tools screen). */
+    @Volatile
+    var emojiSuggestionsEnabled: Boolean = true
+
+    @Volatile
+    var shortcutsEnabled: Boolean = true
+
     fun setContactNames(names: List<String>) {
         contactNames = names
     }
@@ -49,7 +56,7 @@ class SuggestionEngine(private val userStore: UserDictionaryStore?) {
         }
 
         // 1. User-defined text shortcut expansion
-        userStore?.findShortcutExpansion(composingRaw)?.let { results.add(it) }
+        if (shortcutsEnabled) userStore?.findShortcutExpansion(composingRaw)?.let { results.add(it) }
 
         // 2. Layout-specific candidates
         when (layoutId) {
@@ -119,9 +126,13 @@ class SuggestionEngine(private val userStore: UserDictionaryStore?) {
     }
 
     private fun findEmojiForWord(word: String): String? {
+        if (!emojiSuggestionsEnabled) return null
         val key = word.trim().lowercase()
         if (key.length < 2) return null
-        return EMOJI_TRIGGERS[key]
+        EMOJI_TRIGGERS[key]?.let { return it }
+        // Wider search (English, Banglish & Bangla keywords): only an exact keyword match counts
+        if (key.length < 3) return null
+        return runCatching { EmojiSearchEngine.exactMatch(key) }.getOrNull()
     }
 
     private fun evaluateQuickMath(rawText: String): String? {

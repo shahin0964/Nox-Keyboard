@@ -11,6 +11,13 @@ enum class KeyAction {
     SYMBOLS,
     SYMBOLS_MORE,
     ALPHA,
+    NUMPAD,
+    CURSOR_LEFT,
+    CURSOR_RIGHT,
+    CURSOR_UP,
+    CURSOR_DOWN,
+    CURSOR_HOME,
+    CURSOR_END,
     SWITCH_LANGUAGE
 }
 

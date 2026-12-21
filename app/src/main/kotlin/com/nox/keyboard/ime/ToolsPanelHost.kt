@@ -83,6 +83,12 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         fun onEditorCommand(cmd: String) // "select_all", "copy", "cut", "paste", "home", "end"
         fun onVoiceStart()
         fun onVoiceStop()
+        // v1.2.0
+        fun onToggleIncognito()
+        fun onToggleSenior()
+        fun onReadAloud()
+        fun onOpenAppScreen(screen: String)
+        fun onOpenMediaSearch(target: Int) // 1 = GIF, 2 = Sticker
     }
 
     var listener: Listener? = null
@@ -115,12 +121,21 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     private var selectedKaomojiCategory = 0
     private var selectedGifCategory = 0
     private var selectingMode = false
-    private var menuPage = 0 // 0, 1, 2
+    private var menuPage = 0 // 0..MENU_LAST_PAGE
+    private val MENU_LAST_PAGE = 3
     private var isShowingMenu = false
     private var isShowingEmoji = false
     private var currentActiveLayout: KeyboardLayoutId = KeyboardLayoutId.ENGLISH
     private var oneHandedActive = false
     private var floatingActive = false
+    private var incognitoActive = false
+    private var seniorActive = false
+
+    /** Lets the menu show Incognito / Senior mode as switched on. */
+    fun setToggleStates(incognito: Boolean, senior: Boolean) {
+        incognitoActive = incognito
+        seniorActive = senior
+    }
 
     // Horizontal swipe state for butter-smooth finger-tracking menu & emoji category paging
     private var swipeStartX = 0f
@@ -147,10 +162,11 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     }
 
     private fun swipeIndexInfo(): Pair<Int, Int> =
-        if (isShowingMenu) menuPage to 2 else selectedEmojiCategory to emojiCategories.lastIndex
+        if (isShowingMenu) menuPage to MENU_LAST_PAGE else selectedEmojiCategory to emojiCategories.lastIndex
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (!isShowingMenu && !isShowingEmoji) return super.onInterceptTouchEvent(ev)
+        // Emoji paging is handled by EmojiPagerFrame (only the emoji grid swipes, never the category bar)
+        if (!isShowingMenu) return super.onInterceptTouchEvent(ev)
         if (isPageAnimating) return true
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -182,7 +198,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!isShowingMenu && !isShowingEmoji) return super.onTouchEvent(event)
+        if (!isShowingMenu) return super.onTouchEvent(event)
         if (isPageAnimating) return true
         val content = swipeContentView
         val (curIndex, maxIndex) = swipeIndexInfo()
@@ -506,7 +522,10 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         "^_^" to listOf(
             "(^_^)", "(^o^)", "(≧◡≦)", "(ಥ_ಥ)", "¯\\_(ツ)_/¯", "(╯°□°)╯︵ ┻━┻",
             "(づ｡◕‿‿◕｡)づ", "(•_•)", "(¬_¬)", "(♥_♥)", "(T_T)", "(O_O)",
-            "(｡♥‿♥｡)", "(ง •̀_•́)ง", "(☞ﾟヮﾟ)☞", "(◠‿◠)", "(っ˘̩╭╮˘̩)っ", "ʕ•ᴥ•ʔ"
+            "(｡♥‿♥｡)", "(ง •̀_•́)ง", "(☞ﾟヮﾟ)☞", "(◠‿◠)", "(っ˘̩╭╮˘̩)っ", "ʕ•ᴥ•ʔ",
+            "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧", "( ˶ˆᗜˆ˵ )", "(⁄ ⁄>⁄ ▽ ⁄<⁄ ⁄)", "(*/ω＼)", "(－_－) zzZ", "♪┏(・o･)┛♪",
+            "(っ˘ڡ˘ς)", "ฅ^•ﻌ•^ฅ", "ᕦ(ò_óˇ)ᕤ", "(⊙_⊙)", "Σ(°△°|||)", "(｡•́︿•̀｡)",
+            "(╬ Ò﹏Ó)", "( ´ ▽ ` )ﾉ", "(っ´▽`)っ", "(〃▽〃)", "٩(^ᴗ^)۶", "ʅ(°_°)ʃ"
         )
     )
 
@@ -569,7 +588,17 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 MenuPill(R.drawable.ic_tb_theme, "Theme", hasChevron = true) { listener?.onOpenThemes() },
                 MenuPill(R.drawable.ic_tb_emoji, "Kaomoji", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.KAOMOJI) },
                 MenuPill(R.drawable.ic_tb_symbols, "Symbols", hasChevron = true) { listener?.onOpenSymbols() },
-                MenuPill(R.drawable.ic_tb_mic, "Voice", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.VOICE) }
+                MenuPill(R.drawable.ic_tb_mic, "Voice", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.VOICE) },
+                MenuPill(R.drawable.ic_tb_clipboard, "Quick phrases", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.PHRASES) },
+                MenuPill(R.drawable.ic_tb_symbols, "Calculator", hasChevron = true) { listener?.onSelectPanel(ToolPanelType.CALCULATOR) }
+            ),
+            // Page 4 (v1.2.0)
+            listOf(
+                MenuPill(R.drawable.ic_tb_close, if (incognitoActive) "Incognito ON" else "Incognito", highlighted = incognitoActive) { listener?.onToggleIncognito() },
+                MenuPill(R.drawable.ic_tb_resize, if (seniorActive) "Senior mode ON" else "Senior mode", highlighted = seniorActive) { listener?.onToggleSenior() },
+                MenuPill(R.drawable.ic_tb_mic, "Read aloud") { listener?.onReadAloud() },
+                MenuPill(R.drawable.ic_tb_edit, "Typing stats", hasChevron = true) { listener?.onOpenAppScreen("stats") },
+                MenuPill(R.drawable.ic_tb_settings, "Pro tools", hasChevron = true) { listener?.onOpenAppScreen("protools") }
             )
         )
 
@@ -634,7 +663,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             grid.addView(card)
         }
         // Keep single-item Page 3 aligned to left column like Image 3
-        if (items.size == 1) {
+        if (items.size % 2 == 1) {
             grid.addView(View(context).apply {
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = 0
@@ -708,6 +737,8 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         palette = newPalette
         isShowingMenu = false
         isShowingEmoji = true
+        emojiPagerAnimator?.cancel()
+        emojiPagerAnimator = null
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
 
@@ -716,9 +747,10 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         }
 
-        // Horizontally scrollable pill category tabs (9 categories)
+        // Category bar: swiping here only scrolls the bar itself (it is outside the pager)
         val tabScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (40 * density).toInt())
             setBackgroundColor(palette.topBarBg)
         }
@@ -743,44 +775,30 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             contentDescription = "Search emoji"
             setOnClickListener { listener?.onOpenEmojiSearch() }
         })
+        val tabViews = ArrayList<TextView>(emojiCategories.size)
         emojiCategories.forEachIndexed { idx, (tabIcon, _) ->
-            val active = idx == selectedEmojiCategory
             val tab = TextView(context).apply {
                 text = tabIcon
                 gravity = Gravity.CENTER
-                setTextColor(if (active) palette.actionKeyText else palette.keyText)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tabIcon == "^_^") 12.5f else 18f)
-                typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
                 layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (32 * density).toInt()).apply {
                     marginEnd = (4 * density).toInt()
                 }
-                if (active) {
-                    background = GradientDrawable().apply {
-                        setColor(palette.actionKeyBg)
-                        cornerRadius = 16f * density
-                    }
-                }
-                setOnClickListener {
-                    if (idx != selectedEmojiCategory) {
-                        val dir = if (idx > selectedEmojiCategory) -1 else 1
-                        selectedEmojiCategory = idx
-                        showEmoji(palette, animateFromDir = dir)
-                    }
-                }
+                contentDescription = emojiCategoryTitles.getOrElse(idx) { "Emoji" }
+                setOnClickListener { jumpToEmojiCategory(idx) }
             }
+            tabViews.add(tab)
             tabBar.addView(tab)
         }
         tabScroll.addView(tabBar)
+        emojiTabScroll = tabScroll
+        emojiTabViews = tabViews
+        styleEmojiTabs()
         val keepX = lastEmojiTabScrollX
         tabScroll.post {
             tabScroll.scrollTo(keepX, 0) // no jump back to the first tab
-            val activeTabView = tabBar.getChildAt(selectedEmojiCategory + 1) // +1: search pill
-            if (activeTabView != null) {
-                val targetX = (activeTabView.left - (tabScroll.width - activeTabView.width) / 2).coerceAtLeast(0)
-                tabScroll.smoothScrollTo(targetX, 0)
-                lastEmojiTabScrollX = targetX
-            }
+            centerActiveEmojiTab(smooth = true)
         }
         root.addView(tabScroll)
 
@@ -789,41 +807,347 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             emojiPageCache.clear()
             emojiCacheKey = cacheKey
         }
-        val category = selectedEmojiCategory
-        val scroll: View = if (category == 0) {
-            buildEmojiPage(0) // "Recent" changes all the time → never cached
-        } else {
-            emojiPageCache.getOrPut(category) { buildEmojiPage(category) }
+
+        val pager = EmojiPagerFrame(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+            clipChildren = true
         }
-        (scroll.parent as? ViewGroup)?.removeView(scroll)
-        scroll.animate().cancel()
-        scroll.translationX = 0f
-        scroll.alpha = 1f
-        scroll.setLayerType(View.LAYER_TYPE_NONE, null)
-        (scroll as? ScrollView)?.scrollTo(0, 0)
-        swipeContentView = scroll
-        slideInPage(scroll, animateFromDir)
-        prefetchEmojiNeighbours(category)
-        root.addView(scroll)
+        emojiPager = pager
+        emojiPagerOffset = 0f
+        emojiAttachedPages.clear()
+        attachEmojiPage(selectedEmojiCategory, fresh = true)
+        (emojiAttachedPages[selectedEmojiCategory] as? ScrollView)?.scrollTo(0, 0)
+        emojiAttachedPages[selectedEmojiCategory]?.let { slideInPage(it, animateFromDir) }
+        root.addView(pager)
         root.addView(buildMediaBottomBar(ToolPanelType.EMOJI))
         addView(root)
+        scheduleEmojiNeighbours()
     }
+
+    // ===================== Gboard-style emoji pager (v1.2.0) =====================
+    // The current page and both neighbours sit side by side and follow the finger 1:1,
+    // so the next category slides in while you drag — exactly like Gboard.
 
     // Built emoji pages are kept, so swiping back and forth never rebuilds hundreds of views.
     private val emojiPageCache = HashMap<Int, View>()
     private var emojiCacheKey = ""
+    private val emojiAttachedPages = HashMap<Int, View>()
+    private var emojiPager: FrameLayout? = null
+    private var emojiPagerOffset = 0f
+    private var emojiPagerAnimator: android.animation.ValueAnimator? = null
+    private var emojiTabScroll: HorizontalScrollView? = null
+    private var emojiTabViews: List<TextView> = emptyList()
 
-    private fun prefetchEmojiNeighbours(category: Int) {
-        val targets = listOf(category + 1, category - 1).filter { it in 1..emojiCategories.lastIndex && it !in emojiPageCache }
-        if (targets.isEmpty()) return
+    private fun styleEmojiTabs() {
+        emojiTabViews.forEachIndexed { idx, tab ->
+            val active = idx == selectedEmojiCategory
+            tab.setTextColor(if (active) palette.actionKeyText else palette.keyText)
+            tab.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            tab.background = if (active) {
+                GradientDrawable().apply {
+                    setColor(palette.actionKeyBg)
+                    cornerRadius = 16f * density
+                }
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun centerActiveEmojiTab(smooth: Boolean) {
+        val scroll = emojiTabScroll ?: return
+        val tab = emojiTabViews.getOrNull(selectedEmojiCategory) ?: return
+        if (scroll.width <= 0) return
+        val targetX = (tab.left - (scroll.width - tab.width) / 2).coerceAtLeast(0)
+        if (smooth) scroll.smoothScrollTo(targetX, 0) else scroll.scrollTo(targetX, 0)
+        lastEmojiTabScrollX = targetX
+    }
+
+    private fun obtainEmojiPage(category: Int, fresh: Boolean): View {
+        val page = if (category == 0) {
+            // "Recent" changes all the time → rebuilt when it is first attached
+            if (fresh || 0 !in emojiPageCache) buildEmojiPage(0).also { emojiPageCache[0] = it } else emojiPageCache.getValue(0)
+        } else {
+            emojiPageCache.getOrPut(category) { buildEmojiPage(category) }
+        }
+        (page.parent as? ViewGroup)?.takeIf { it !== emojiPager }?.removeView(page)
+        page.animate().cancel()
+        page.alpha = 1f
+        return page
+    }
+
+    private fun attachEmojiPage(category: Int, fresh: Boolean = false) {
+        val pager = emojiPager ?: return
+        if (category !in 0..emojiCategories.lastIndex) return
+        if (emojiAttachedPages.containsKey(category)) return
+        val page = obtainEmojiPage(category, fresh || category == 0)
+        if (page.parent == null) {
+            pager.addView(page, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+        emojiAttachedPages[category] = page
+        positionEmojiPage(category, page)
+    }
+
+    private fun positionEmojiPage(category: Int, page: View) {
+        val w = (emojiPager?.width?.takeIf { it > 0 } ?: width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels).toFloat()
+        page.translationX = (category - selectedEmojiCategory) * w + emojiPagerOffset
+        // Pages far off-screen are not drawn at all
+        page.visibility = if (abs(page.translationX) >= w - 0.5f) View.INVISIBLE else View.VISIBLE
+    }
+
+    private fun layoutEmojiPages() {
+        emojiAttachedPages.forEach { (cat, page) -> positionEmojiPage(cat, page) }
+    }
+
+    /** Keeps exactly the current page and its two neighbours attached. */
+    private fun trimEmojiPages() {
+        val keep = setOf(selectedEmojiCategory - 1, selectedEmojiCategory, selectedEmojiCategory + 1)
+        val drop = emojiAttachedPages.keys.filter { it !in keep }
+        drop.forEach { cat ->
+            emojiAttachedPages.remove(cat)?.let { v ->
+                v.setLayerType(View.LAYER_TYPE_NONE, null)
+                emojiPager?.removeView(v)
+            }
+        }
+    }
+
+    /** Builds the neighbour pages while the keyboard is idle, so the first swipe is already smooth. */
+    private fun scheduleEmojiNeighbours() {
         val keyAtSchedule = emojiCacheKey
+        val pagerAtSchedule = emojiPager
         Looper.myQueue().addIdleHandler {
-            if (isShowingEmoji && keyAtSchedule == emojiCacheKey) {
-                targets.forEach { c ->
-                    if (c !in emojiPageCache) runCatching { emojiPageCache[c] = buildEmojiPage(c) }
+            if (isShowingEmoji && keyAtSchedule == emojiCacheKey && pagerAtSchedule === emojiPager) {
+                runCatching {
+                    attachEmojiPage(selectedEmojiCategory + 1)
+                    attachEmojiPage(selectedEmojiCategory - 1)
                 }
             }
             false
+        }
+    }
+
+    private fun setEmojiPagesLayer(type: Int) {
+        emojiAttachedPages.values.forEach { v ->
+            if (v.layerType != type) v.setLayerType(type, null)
+        }
+    }
+
+    private fun onEmojiPageSettled(newIndex: Int) {
+        if (newIndex == selectedEmojiCategory) return
+        selectedEmojiCategory = newIndex
+        emojiPagerOffset = 0f
+        trimEmojiPages()
+        layoutEmojiPages()
+        styleEmojiTabs()
+        centerActiveEmojiTab(smooth = true)
+        scheduleEmojiNeighbours()
+    }
+
+    private fun jumpToEmojiCategory(idx: Int) {
+        if (idx == selectedEmojiCategory || idx !in 0..emojiCategories.lastIndex) return
+        emojiPagerAnimator?.cancel()
+        val pager = emojiPager
+        if (pager == null || pager.width <= 0) {
+            val dir = if (idx > selectedEmojiCategory) -1 else 1
+            selectedEmojiCategory = idx
+            showEmoji(palette, animateFromDir = dir)
+            return
+        }
+        if (abs(idx - selectedEmojiCategory) == 1) {
+            // Neighbour: glide over exactly like a swipe
+            attachEmojiPage(idx)
+            animateEmojiPagerTo(if (idx > selectedEmojiCategory) -pager.width.toFloat() else pager.width.toFloat(), 0f, idx)
+            return
+        }
+        // Far category: swap instantly with a short slide-in (Gboard does the same)
+        val dir = if (idx > selectedEmojiCategory) -1 else 1
+        selectedEmojiCategory = idx
+        emojiPagerOffset = 0f
+        attachEmojiPage(idx, fresh = idx == 0)
+        trimEmojiPages()
+        layoutEmojiPages()
+        (emojiAttachedPages[idx] as? ScrollView)?.scrollTo(0, 0)
+        emojiAttachedPages[idx]?.let { slideInPage(it, dir) }
+        styleEmojiTabs()
+        centerActiveEmojiTab(smooth = true)
+        scheduleEmojiNeighbours()
+    }
+
+    private fun animateEmojiPagerTo(targetOffset: Float, velocityX: Float, settleIndex: Int) {
+        emojiPagerAnimator?.cancel()
+        val pager = emojiPager ?: return
+        val w = pager.width.coerceAtLeast(1).toFloat()
+        val distance = abs(targetOffset - emojiPagerOffset)
+        if (distance < 0.5f) {
+            emojiPagerOffset = targetOffset
+            layoutEmojiPages()
+            setEmojiPagesLayer(View.LAYER_TYPE_NONE)
+            onEmojiPageSettled(settleIndex)
+            return
+        }
+        // Duration follows the finger's speed: a fast flick finishes fast, a slow drag eases in
+        val speed = abs(velocityX)
+        val durMs = if (speed > minFlingVelocity) {
+            ((distance / speed) * 1000f * 2.2f).toLong().coerceIn(110L, 260L)
+        } else {
+            (180L + (distance / w) * 120L).toLong().coerceIn(150L, 300L)
+        }
+        setEmojiPagesLayer(View.LAYER_TYPE_HARDWARE)
+        val start = emojiPagerOffset
+        emojiPagerAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durMs
+            interpolator = DecelerateInterpolator(1.6f)
+            var cancelled = false
+            addUpdateListener { a ->
+                emojiPagerOffset = start + (targetOffset - start) * (a.animatedValue as Float)
+                layoutEmojiPages()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    emojiPagerAnimator = null
+                    setEmojiPagesLayer(View.LAYER_TYPE_NONE)
+                    if (cancelled) return
+                    emojiPagerOffset = targetOffset
+                    if (isShowingEmoji && isAttachedToWindow) {
+                        runCatching { onEmojiPageSettled(settleIndex) }
+                    } else {
+                        emojiPagerOffset = 0f
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    /**
+     * Only the emoji grid can be swiped. The finger drags the pages 1:1 (no jump at the start),
+     * a quick flick or a drag past ~1/4 of the width changes category, otherwise it springs back.
+     */
+    private inner class EmojiPagerFrame(ctx: Context) : FrameLayout(ctx) {
+        private var downX = 0f
+        private var downY = 0f
+        private var originX = 0f
+        private var dragging = false
+        private var tracker: VelocityTracker? = null
+
+        private fun track(ev: MotionEvent) {
+            val t = tracker ?: VelocityTracker.obtain().also { tracker = it }
+            t.addMovement(ev)
+        }
+
+        private fun release() {
+            tracker?.recycle()
+            tracker = null
+        }
+
+        private fun beginDrag(x: Float) {
+            dragging = true
+            emojiPagerAnimator?.cancel()
+            emojiAttachedPages.values.forEach { v ->
+                v.animate().cancel()
+                v.alpha = 1f
+            }
+            // Make sure both neighbours exist before they slide into view
+            attachEmojiPage(selectedEmojiCategory + 1)
+            attachEmojiPage(selectedEmojiCategory - 1)
+            originX = x - emojiPagerOffset
+            setEmojiPagesLayer(View.LAYER_TYPE_HARDWARE)
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            layoutEmojiPages()
+        }
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    release()
+                    track(ev)
+                    downX = ev.x
+                    downY = ev.y
+                    dragging = false
+                    // A page still gliding is caught by the finger, like Gboard
+                    if (emojiPagerAnimator != null) {
+                        beginDrag(ev.x)
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    track(ev)
+                    val dx = abs(ev.x - downX)
+                    val dy = abs(ev.y - downY)
+                    if (dx > touchSlop && dx > dy * 1.15f) {
+                        beginDrag(ev.x)
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    release()
+                }
+            }
+            return false
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            val w = width.coerceAtLeast(1).toFloat()
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    track(ev)
+                    downX = ev.x
+                    downY = ev.y
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    track(ev)
+                    if (!dragging) {
+                        val dx = abs(ev.x - downX)
+                        if (dx <= touchSlop || dx <= abs(ev.y - downY)) return true
+                        beginDrag(ev.x)
+                    }
+                    var off = ev.x - originX
+                    val atFirst = selectedEmojiCategory == 0 && off > 0f
+                    val atLast = selectedEmojiCategory == emojiCategories.lastIndex && off < 0f
+                    if (atFirst || atLast) {
+                        // Rubber-band at the first/last category
+                        off /= (1f + abs(off) / (90f * density))
+                    }
+                    emojiPagerOffset = off.coerceIn(-w, w)
+                    layoutEmojiPages()
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    track(ev)
+                    tracker?.computeCurrentVelocity(1000)
+                    val vx = if (ev.actionMasked == MotionEvent.ACTION_UP) tracker?.xVelocity ?: 0f else 0f
+                    release()
+                    if (!dragging) return true
+                    dragging = false
+                    val off = emojiPagerOffset
+                    val cur = selectedEmojiCategory
+                    val flingNext = vx < -minFlingVelocity && off < 0f
+                    val flingPrev = vx > minFlingVelocity && off > 0f
+                    val target = when {
+                        cur < emojiCategories.lastIndex && (off < -w * 0.25f || flingNext) -> cur + 1
+                        cur > 0 && (off > w * 0.25f || flingPrev) -> cur - 1
+                        else -> cur
+                    }
+                    val targetOffset = when {
+                        target > cur -> -w
+                        target < cur -> w
+                        else -> 0f
+                    }
+                    animateEmojiPagerTo(targetOffset, vx, target)
+                    return true
+                }
+            }
+            return super.onTouchEvent(ev)
         }
     }
 
@@ -894,6 +1218,13 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                     if (!isKaomoji) recordRecentEmoji(emo)
                     listener?.onInsertText(emo)
                 }
+                if (!isKaomoji && supportsSkinTone(emo)) {
+                    // Long-press → choose a skin tone 👍🏻 👍🏽 👍🏿
+                    setOnLongClickListener { v ->
+                        showSkinTonePopup(v, emo)
+                        true
+                    }
+                }
             }
             grid.addView(cell)
         }
@@ -952,6 +1283,13 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     private var selectedStickerCategory = 0
     private val myStickerLabel = "আমার"
 
+    private var stickerSearchRaw: String? = null
+
+    fun searchStickers(newPalette: NoxThemePalette, rawQuery: String) {
+        stickerSearchRaw = rawQuery.trim().ifBlank { null }
+        showStickers(newPalette)
+    }
+
     fun showStickers(newPalette: NoxThemePalette) {
         palette = newPalette
         isShowingMenu = false
@@ -978,8 +1316,16 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         val myStickers = com.nox.keyboard.engine.MyStickerStore.list(context)
         val cats = (if (myStickers.isNotEmpty()) listOf(myStickerLabel) else emptyList()) + BanglaStickerEngine.categories
         if (selectedStickerCategory !in cats.indices) selectedStickerCategory = 0
+        catRow.addView(searchChip(stickerSearchRaw) {
+            if (stickerSearchRaw != null) {
+                stickerSearchRaw = null
+                showStickers(palette)
+            } else {
+                listener?.onOpenMediaSearch(2)
+            }
+        })
         cats.forEachIndexed { idx, cat ->
-            val selected = idx == selectedStickerCategory
+            val selected = idx == selectedStickerCategory && stickerSearchRaw == null
             catRow.addView(TextView(context).apply {
                 text = cat
                 gravity = Gravity.CENTER
@@ -997,6 +1343,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 }
                 setOnClickListener {
                     selectedStickerCategory = idx
+                    stickerSearchRaw = null
                     showStickers(palette)
                 }
             })
@@ -1014,7 +1361,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             setPadding(dp(6f), dp(2f), dp(6f), dp(6f))
         }
         val previewPx = dp(84f).coerceIn(128, 256)
-        val selectedName = cats[selectedStickerCategory]
+        val selectedName = if (stickerSearchRaw != null) "" else cats[selectedStickerCategory]
         if (selectedName == myStickerLabel) {
             myStickers.chunked(4).forEach { chunk ->
                 val row = LinearLayout(context).apply {
@@ -1053,7 +1400,20 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 container.addView(row)
             }
         }
-        val items = if (selectedName == myStickerLabel) emptyList() else BanglaStickerEngine.stickersFor(selectedName)
+        val items = when {
+            stickerSearchRaw != null -> searchStickerItems(stickerSearchRaw.orEmpty())
+            selectedName == myStickerLabel -> emptyList()
+            else -> BanglaStickerEngine.stickersFor(selectedName)
+        }
+        if (stickerSearchRaw != null && items.isEmpty()) {
+            container.addView(TextView(context).apply {
+                text = "“${stickerSearchRaw}” — কোনো স্টিকার পাওয়া যায়নি"
+                gravity = Gravity.CENTER
+                setTextColor(palette.hintText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setPadding(dp(12f), dp(28f), dp(12f), dp(12f))
+            })
+        }
         items.chunked(4).forEach { chunk ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1100,15 +1460,533 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         addView(root)
     }
 
+    private fun searchStickerItems(raw: String): List<BanglaStickerItem> {
+        val all = BanglaStickerEngine.categories.flatMap { BanglaStickerEngine.stickersFor(it) }.distinctBy { it.id }
+        val keys = com.nox.keyboard.engine.BanglaSearchTranslator.stickerKeywords(raw)
+        val emojiHits = com.nox.keyboard.engine.EmojiSearchEngine.search(raw, 12).toSet() +
+            com.nox.keyboard.engine.EmojiSearchEngine.search(com.nox.keyboard.engine.BanglaSearchTranslator.toEnglish(raw), 12).toSet()
+        return all.filter { item ->
+            keys.any { k -> k.isNotBlank() && (item.titleBn.contains(k) || item.category.contains(k)) } || item.emoji in emojiHits
+        }
+    }
+
+    // ===================== Quick phrases panel (v1.2.0) =====================
+
+    fun showPhrases(newPalette: NoxThemePalette, phrases: List<String>) {
+        palette = newPalette
+        isShowingMenu = false
+        isShowingEmoji = false
+        setBackgroundColor(palette.keyboardBg)
+        removeAllViews()
+        val dp = { v: Float -> (v * density).toInt() }
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(palette.topBarBg)
+            setPadding(dp(12f), 0, dp(8f), 0)
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40f))
+        }
+        header.addView(TextView(context).apply {
+            text = "💬  Quick phrases — tap to send"
+            setTextColor(palette.keyText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(headerChip("＋ Add / Edit", filled = true) { listener?.onOpenAppScreen("phrases") })
+        root.addView(header)
+
+        val scroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+            isVerticalScrollBarEnabled = false
+        }
+        val list = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+        }
+        if (phrases.isEmpty()) {
+            list.addView(TextView(context).apply {
+                text = "No saved phrases yet.\nTap “＋ Add / Edit” to save texts you send often."
+                gravity = Gravity.CENTER
+                setTextColor(palette.hintText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setPadding(dp(12f), dp(30f), dp(12f), dp(12f))
+            })
+        }
+        phrases.forEach { phrase ->
+            list.addView(TextView(context).apply {
+                text = phrase
+                setTextColor(palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(14f), dp(11f), dp(14f), dp(11f))
+                background = makePillStateBg(palette.keyBg, palette.keyPressedBg, 16f)
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, dp(3f), 0, dp(3f))
+                }
+                setOnClickListener { listener?.onInsertText(phrase) }
+            })
+        }
+        scroll.addView(list)
+        root.addView(scroll)
+        root.addView(buildToolBottomBar())
+        addView(root)
+    }
+
+    /** ABC + ⌫ bar for the tool panels (phrases, calculator). */
+    private fun buildToolBottomBar(): LinearLayout {
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(palette.topBarBg)
+            setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (40 * density).toInt())
+        }
+        fun pill(label: String, weight: Float, onClick: () -> Unit) {
+            bar.addView(TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextColor(palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, (32 * density).toInt(), weight).apply {
+                    marginStart = (2 * density).toInt()
+                    marginEnd = (2 * density).toInt()
+                }
+                background = makePillStateBg(palette.functionalKeyBg, palette.keyPressedBg, 16f)
+                setOnClickListener { onClick() }
+            })
+        }
+        pill("ABC", 1f) { listener?.onSelectPanel(ToolPanelType.NONE) }
+        pill("☰ Menu", 1f) { listener?.onSelectPanel(ToolPanelType.MENU) }
+        pill("⌫", 0.8f) { listener?.onDeleteBackward() }
+        return bar
+    }
+
+    // ===================== Calculator & currency converter (v1.2.0) =====================
+
+    private var calcMode = 0 // 0 = calculator, 1 = currency
+    private val calcExpr = StringBuilder()
+    private val convAmount = StringBuilder("1")
+    private var convFrom = "USD"
+    private var convTo = "BDT"
+    private var currencySnap: com.nox.keyboard.engine.CurrencyRates.Snapshot? = null
+
+    fun showCalculator(newPalette: NoxThemePalette) {
+        palette = newPalette
+        isShowingMenu = false
+        isShowingEmoji = false
+        setBackgroundColor(palette.keyboardBg)
+        removeAllViews()
+        val dp = { v: Float -> (v * density).toInt() }
+        if (currencySnap == null) currencySnap = com.nox.keyboard.engine.CurrencyRates.cached(context)
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            setPadding(dp(6f), dp(4f), dp(6f), 0)
+        }
+
+        // Mode tabs
+        val tabs = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(32f))
+        }
+        listOf("🧮 Calculator", "💱 Currency").forEachIndexed { i, label ->
+            tabs.addView(TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextColor(if (calcMode == i) palette.actionKeyText else palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, dp(28f), 1f).apply { marginEnd = dp(4f) }
+                background = makePillStateBg(if (calcMode == i) palette.actionKeyBg else palette.functionalKeyBg, palette.keyPressedBg, 14f)
+                setOnClickListener {
+                    calcMode = i
+                    showCalculator(palette)
+                }
+            })
+        }
+        root.addView(tabs)
+
+        // Display
+        val display = TextView(context).apply {
+            setTextColor(palette.keyText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.START
+            setPadding(dp(12f), 0, dp(12f), 0)
+            background = GradientDrawable().apply {
+                setColor(palette.keyBg)
+                cornerRadius = 12f * density
+            }
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40f)).apply {
+                topMargin = dp(4f)
+                bottomMargin = dp(4f)
+            }
+        }
+        root.addView(display)
+
+        if (calcMode == 0) {
+            fun refresh() {
+                val expr = calcExpr.toString()
+                val res = com.nox.keyboard.engine.CalcEngine.evaluate(expr)
+                display.text = when {
+                    expr.isEmpty() -> "0"
+                    res != null && res != expr -> "$expr = $res"
+                    else -> expr
+                }
+            }
+            refresh()
+            val rows = listOf(
+                listOf("C", "(", ")", "÷"),
+                listOf("7", "8", "9", "×"),
+                listOf("4", "5", "6", "−"),
+                listOf("1", "2", "3", "+"),
+                listOf("0", ".", "%", "=")
+            )
+            root.addView(buildCalcPad(rows) { key ->
+                when (key) {
+                    "C" -> calcExpr.clear()
+                    "=" -> {
+                        val res = com.nox.keyboard.engine.CalcEngine.evaluate(calcExpr.toString())
+                        if (res != null) {
+                            calcExpr.clear()
+                            calcExpr.append(res)
+                        }
+                    }
+                    else -> if (calcExpr.length < 60) calcExpr.append(key)
+                }
+                refresh()
+            })
+            root.addView(buildCalcActions(
+                onBackspace = {
+                    if (calcExpr.isNotEmpty()) calcExpr.setLength(calcExpr.length - 1)
+                    refresh()
+                },
+                onInsert = {
+                    val expr = calcExpr.toString()
+                    val res = com.nox.keyboard.engine.CalcEngine.evaluate(expr)
+                    val out = res ?: expr
+                    if (out.isNotBlank()) listener?.onInsertText(out)
+                }
+            ))
+        } else {
+            fun refresh() {
+                val snap = currencySnap ?: com.nox.keyboard.engine.CurrencyRates.cached(context)
+                val amount = convAmount.toString().toDoubleOrNull() ?: 0.0
+                val res = com.nox.keyboard.engine.CurrencyRates.convert(amount, convFrom, convTo, snap)
+                val resTxt = if (res == null) "—" else String.format(java.util.Locale.US, "%,.2f", res)
+                display.text = "${convAmount.ifEmpty { "0" }} $convFrom = $resTxt $convTo" + if (snap.isApprox) " (approx)" else ""
+            }
+            root.addView(buildCurrencyRow("From", convFrom) { code -> convFrom = code; showCalculator(palette) })
+            root.addView(buildCurrencyRow("To", convTo) { code -> convTo = code; showCalculator(palette) })
+            refresh()
+            val rows = listOf(
+                listOf("7", "8", "9", "C"),
+                listOf("4", "5", "6", "⇅"),
+                listOf("1", "2", "3", "00"),
+                listOf("0", ".", "000", "↻")
+            )
+            root.addView(buildCalcPad(rows) { key ->
+                when (key) {
+                    "C" -> convAmount.clear()
+                    "⇅" -> {
+                        val t = convFrom
+                        convFrom = convTo
+                        convTo = t
+                        showCalculator(palette)
+                        return@buildCalcPad
+                    }
+                    "↻" -> {
+                        panelScope.launch {
+                            com.nox.keyboard.engine.CurrencyRates.refresh(context).onSuccess { snap -> currencySnap = snap }
+                            if (isAttachedToWindow) refresh()
+                        }
+                    }
+                    "." -> if ('.' !in convAmount) convAmount.append(if (convAmount.isEmpty()) "0." else ".")
+                    else -> if (convAmount.length < 14) {
+                        if (convAmount.toString() == "0") convAmount.clear()
+                        convAmount.append(key)
+                    }
+                }
+                refresh()
+            })
+            root.addView(buildCalcActions(
+                onBackspace = {
+                    if (convAmount.isNotEmpty()) convAmount.setLength(convAmount.length - 1)
+                    refresh()
+                },
+                onInsert = {
+                    val snap = currencySnap ?: com.nox.keyboard.engine.CurrencyRates.cached(context)
+                    val amount = convAmount.toString().toDoubleOrNull()
+                    val res = amount?.let { com.nox.keyboard.engine.CurrencyRates.convert(it, convFrom, convTo, snap) }
+                    if (amount != null && res != null) {
+                        val a = com.nox.keyboard.engine.CalcEngine.format(amount) ?: convAmount.toString()
+                        listener?.onInsertText("$a $convFrom = ${String.format(java.util.Locale.US, "%,.2f", res)} $convTo")
+                    }
+                }
+            ))
+            if (com.nox.keyboard.engine.CurrencyRates.isStale(context)) {
+                panelScope.launch {
+                    com.nox.keyboard.engine.CurrencyRates.refresh(context).onSuccess { snap ->
+                        currencySnap = snap
+                        if (isAttachedToWindow && calcMode == 1) refresh()
+                    }
+                }
+            }
+        }
+        addView(root)
+    }
+
+    private fun buildCurrencyRow(label: String, selected: String, onPick: (String) -> Unit): View {
+        val scroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (30 * density).toInt()).apply {
+                bottomMargin = (3 * density).toInt()
+            }
+        }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(TextView(context).apply {
+            text = label
+            setTextColor(palette.hintText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((4 * density).toInt(), 0, (8 * density).toInt(), 0)
+        })
+        var selectedView: View? = null
+        com.nox.keyboard.engine.CurrencyRates.currencies.forEach { (code, name) ->
+            val active = code == selected
+            val chip = TextView(context).apply {
+                text = "$code ${name.substringBefore(' ')}"
+                gravity = Gravity.CENTER
+                setTextColor(if (active) palette.actionKeyText else palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (26 * density).toInt()).apply {
+                    marginEnd = (4 * density).toInt()
+                }
+                background = makePillStateBg(if (active) palette.actionKeyBg else palette.functionalKeyBg, palette.keyPressedBg, 13f)
+                setOnClickListener { onPick(code) }
+            }
+            if (active) selectedView = chip
+            row.addView(chip)
+        }
+        scroll.addView(row)
+        scroll.post { selectedView?.let { v -> scroll.scrollTo((v.left - (scroll.width - v.width) / 2).coerceAtLeast(0), 0) } }
+        return scroll
+    }
+
+    private fun buildCalcPad(rows: List<List<String>>, onKey: (String) -> Unit): View {
+        val pad = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val ops = setOf("÷", "×", "−", "+", "=", "C", "(", ")", "%", "⇅", "↻")
+        rows.forEach { keys ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+            }
+            keys.forEach { k ->
+                val isEq = k == "="
+                row.addView(TextView(context).apply {
+                    text = k
+                    gravity = Gravity.CENTER
+                    setTextColor(if (isEq) palette.actionKeyText else palette.keyText)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (k.length > 2) 14f else 18f)
+                    typeface = if (k in ops) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                        setMargins((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
+                    }
+                    background = makePillStateBg(
+                        when {
+                            isEq -> palette.actionKeyBg
+                            k in ops -> palette.functionalKeyBg
+                            else -> palette.keyBg
+                        },
+                        palette.keyPressedBg,
+                        12f
+                    )
+                    setOnClickListener { onKey(k) }
+                })
+            }
+            pad.addView(row)
+        }
+        return pad
+    }
+
+    private fun buildCalcActions(onBackspace: () -> Unit, onInsert: () -> Unit): View {
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (40 * density).toInt())
+            setPadding(0, (3 * density).toInt(), 0, (4 * density).toInt())
+        }
+        fun pill(label: String, weight: Float, highlight: Boolean, onClick: () -> Unit) {
+            bar.addView(TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextColor(if (highlight) palette.actionKeyText else palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, weight).apply {
+                    marginStart = (2 * density).toInt()
+                    marginEnd = (2 * density).toInt()
+                }
+                background = makePillStateBg(if (highlight) palette.actionKeyBg else palette.functionalKeyBg, palette.keyPressedBg, 16f)
+                setOnClickListener { onClick() }
+            })
+        }
+        pill("ABC", 0.9f, false) { listener?.onSelectPanel(ToolPanelType.NONE) }
+        pill("⌫", 0.8f, false, onBackspace)
+        pill("Insert ↵", 1.6f, true, onInsert)
+        return bar
+    }
+
+    // ===================== Emoji skin tones (v1.2.0) =====================
+
+    private val skinTones = listOf("", "\uD83C\uDFFB", "\uD83C\uDFFC", "\uD83C\uDFFD", "\uD83C\uDFFE", "\uD83C\uDFFF")
+
+    private val toneableBases: Set<Int> by lazy {
+        val list = "👋🤚🖐✋🖖👌🤌🤏✌🤞🫰🤟🤘🤙👈👉👆🖕👇☝🫵👍👎✊👊🤛🤜👏🙌🫶👐🤲🙏✍💅🤳💪🦵🦶👂🦻👃" +
+            "👶🧒👦👧🧑👱👨🧔👩🧓👴👵🙍🙎🙅🙆💁🙋🧏🙇🤦🤷👮🕵💂🥷👷🫅🤴👸👳👲🧕🤵👰🤰🫃🫄🤱👼🎅🤶🦸🦹🧙🧚🧛🧜🧝" +
+            "💆💇🚶🧍🧎🏃💃🕺🧖🧗🏇🏂🏌🏄🚣🏊⛹🏋🚴🚵🤸🤽🤾🤹🧘🛀🛌🫱🫲🫳🫴🫷🫸"
+        val out = HashSet<Int>()
+        var i = 0
+        while (i < list.length) {
+            val cp = list.codePointAt(i)
+            out.add(cp)
+            i += Character.charCount(cp)
+        }
+        out
+    }
+
+    /** Emoji that can take a skin tone (simple single-person emoji). */
+    private fun supportsSkinTone(emo: String): Boolean {
+        if (emo.isEmpty()) return false
+        val first = emo.codePointAt(0)
+        if (first !in toneableBases) return false
+        // Keep it simple: base emoji alone, optionally followed by VS16
+        val rest = emo.substring(Character.charCount(first)).replace("\uFE0F", "")
+        return rest.isEmpty()
+    }
+
+    private fun withSkinTone(emo: String, tone: String): String {
+        if (tone.isEmpty()) return emo
+        val first = emo.codePointAt(0)
+        return String(Character.toChars(first)) + tone
+    }
+
+    private var skinPopup: android.widget.PopupWindow? = null
+
+    private fun showSkinTonePopup(anchor: View, emo: String) {
+        skinPopup?.dismiss()
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(palette.popupBg)
+                cornerRadius = 18f * density
+                setStroke((1f * density).toInt().coerceAtLeast(1), palette.actionKeyBg)
+            }
+            elevation = 10f * density
+        }
+        val popup = android.widget.PopupWindow(row, LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, true)
+        skinTones.forEach { tone ->
+            val variant = withSkinTone(emo, tone)
+            row.addView(TextView(context).apply {
+                text = variant
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+                layoutParams = LinearLayout.LayoutParams((44 * density).toInt(), (46 * density).toInt())
+                background = StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
+                        setColor(palette.keyPressedBg)
+                        cornerRadius = 14f * density
+                    })
+                    addState(intArrayOf(), GradientDrawable().apply { setColor(0x00000000) })
+                }
+                setOnClickListener {
+                    recordRecentEmoji(variant)
+                    listener?.onInsertText(variant)
+                    popup.dismiss()
+                }
+            })
+        }
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0x00000000))
+        skinPopup = popup
+        runCatching {
+            row.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+            val xOff = (anchor.width - row.measuredWidth) / 2
+            popup.showAsDropDown(anchor, xOff, -(anchor.height + row.measuredHeight))
+        }
+    }
+
+    /** First chip of the GIF / Sticker bars: "🔍" opens search, "🔍 query ✕" clears it. */
+    private fun searchChip(activeQuery: String?, onClick: () -> Unit): TextView = TextView(context).apply {
+        text = if (activeQuery == null) "🔍 খুঁজুন" else "🔍 $activeQuery  ✕"
+        gravity = Gravity.CENTER
+        setTextColor(if (activeQuery != null) palette.actionKeyText else palette.keyText)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+        layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (30 * density).toInt()).apply {
+            marginEnd = (6 * density).toInt()
+        }
+        background = GradientDrawable().apply {
+            setColor(if (activeQuery != null) palette.actionKeyBg else palette.functionalKeyBg)
+            cornerRadius = 15f * density
+            setStroke((1f * density).toInt().coerceAtLeast(1), palette.actionKeyBg)
+        }
+        setOnClickListener { onClick() }
+    }
+
     private val kaomojiCategories = listOf(
-        "Happy" to listOf("(^_^)", "(^o^)", "(≧◡≦)", "(◠‿◠)", "(✿◠‿◠)", "(●'◡'●)", "(◕‿◕)", "(*^▽^*)", "(✧ω✧)", "(☆▽☆)", "(o^▽^o)", "(⌒‿⌒)"),
-        "Love" to listOf("(♥_♥)", "(｡♥‿♥｡)", "(づ￣ ³￣)づ", "(っ˘з(˘⌣˘ )", "(♡˙︶˙♡)", "(´∀｀)♡", "( ˘ ³˘)♥", "(๑′ᴗ‵๑)Ｉ Lᵒᵛᵉᵧₒᵤ♥", "(✿ ♥‿♥)", "(♥ω♥*)"),
-        "Cute" to listOf("(づ｡◕‿‿◕｡)づ", "(◕ᴥ◕)", "(｡･ω･｡)", "(•ө•)♡", "(⁄ ⁄•⁄ω⁄•⁄ ⁄)", "(✿´‿`)", "(つ✧ω✧)つ", "(っ´▽`)っ", "(ᵔᴥᵔ)", "(๑˃ᴗ˂)ﻭ"),
-        "Sad" to listOf("(ಥ_ಥ)", "(T_T)", "(;_;)", "(っ˘̩╭╮˘̩)っ", "(｡•́︿•̀｡)", "(╥﹏╥)", "(ಥ﹏ಥ)", "(；へ：)", "(´；ω；`)", "(｡╯︵╰｡)"),
-        "Angry" to listOf("(╯°□°)╯︵ ┻━┻", "(ಠ_ಠ)", "(¬_¬)", "(╬ Ò﹏Ó)", "(ง •̀_•́)ง", "(҂` ﾛ ´)凸", "(；一_一)", "(눈_눈)", "(ò_óˇ)", "(ノಠ益ಠ)ノ"),
-        "Shrug" to listOf("¯\\_(ツ)_/¯", "┐(￣ヘ￣)┌", "╮(╯▽╰)╭", "¯\\(°_o)/¯", "┐(‘～`；)┌", "(☞ﾟヮﾟ)☞", "☜(ﾟヮﾟ☜)", "(•_•)", "(O_O)", "(⊙_⊙)"),
-        "Animals" to listOf("ʕ•ᴥ•ʔ", "(=^･ω･^=)", "(=^･ｪ･^=)", "(^・x・^)", "▼・ᴥ・▼", "(◕(‘人‘)◕)", "(•ө•)", "くコ:彡", "(=①ω①=)", "ฅ^•ﻌ•^ฅ"),
-        "Sparkle" to listOf("✧･ﾟ: *✧･ﾟ:*", "★·.·´¯`·.·★", "｡.:*☆", "☆.｡.:*・ﾟ", "♡+:｡.｡:+♡", "★彡", "｡*ﾟ+.*.｡", "°˖✧◝(⁰▿⁰)◜✧˖°")
+        "Happy" to listOf("(^_^)", "(^o^)", "(≧◡≦)", "(◠‿◠)", "(✿◠‿◠)", "(●'◡'●)", "(◕‿◕)", "(*^▽^*)", "(✧ω✧)", "(☆▽☆)", "(o^▽^o)", "(⌒‿⌒)",
+            "(＾▽＾)", "ヽ(・∀・)ﾉ", "(￣▽￣)", "(*≧ω≦*)", "o(≧▽≦)o", "(๑˃̵ᴗ˂̵)", "٩(◕‿◕｡)۶", "(´｡• ᵕ •｡`)", "ヽ(>∀<☆)ノ", "(*^‿^*)"),
+        "Love" to listOf("(♥_♥)", "(｡♥‿♥｡)", "(づ￣ ³￣)づ", "(っ˘з(˘⌣˘ )", "(♡˙︶˙♡)", "(´∀｀)♡", "( ˘ ³˘)♥", "(๑′ᴗ‵๑)Ｉ Lᵒᵛᵉᵧₒᵤ♥", "(✿ ♥‿♥)", "(♥ω♥*)",
+            "(´ ε ` )♡", "(◍•ᴗ•◍)❤", "♡(｡- ω -)", "(˘∀˘)/(μ‿μ) ❤", "(*˘︶˘*).｡.:*♡", "(っ´ω`c)♡", "(ﾉ´ з `)ノ", "♥‿♥", "(˶˘ ³˘(⋆❛ ہ ❛⋆)", "(灬º‿º灬)♡"),
+        "Cute" to listOf("(づ｡◕‿‿◕｡)づ", "(◕ᴥ◕)", "(｡･ω･｡)", "(•ө•)♡", "(⁄ ⁄•⁄ω⁄•⁄ ⁄)", "(✿´‿`)", "(つ✧ω✧)つ", "(っ´▽`)っ", "(ᵔᴥᵔ)", "(๑˃ᴗ˂)ﻭ",
+            "(｡◕‿◕｡)", "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧", "( ˶ˆᗜˆ˵ )", "(˶ᵔ ᵕ ᵔ˶)", "(っ◔◡◔)っ", "₍ᐢ•ﻌ•ᐢ₎", "(◍•ᴗ•◍)", "(๑>◡<๑)", "( ´ ▽ ` )ﾉ", "(ㅅ´ ˘ `)"),
+        "Excited" to listOf("ヽ(°〇°)ﾉ", "(ﾉ≧∀≦)ﾉ", "＼(^o^)／", "٩(^ᴗ^)۶", "(ノ^∇^)ノ", "ヾ(≧▽≦*)o", "(☆ω☆)", "o(*￣▽￣*)ブ", "\\(★ω★)/", "٩(ˊᗜˋ*)و",
+            "(ﾉ´ヮ`)ﾉ*: ･ﾟ", "ヽ(*⌒▽⌒*)ﾉ", "(๑•̀ㅂ•́)و✧", "(ง'̀-'́)ง", "Σ(ノ°▽°)ノ"),
+        "Shy" to listOf("(⁄ ⁄>⁄ ▽ ⁄<⁄ ⁄)", "(*/ω＼)", "(〃▽〃)", "(//▽//)", "(*ﾉωﾉ)", "(⁄ ⁄•⁄ω⁄•⁄ ⁄)⁄", "(｡•́‿•̀｡)", "(/▿＼ )", "(〃＾▽＾〃)", "(*^.^*)",
+            "(〃ω〃)", "(シ_ _)シ", "(*μ_μ)", "( ˶°ㅁ°) !!", "(〃・ω・〃)"),
+        "Sad" to listOf("(ಥ_ಥ)", "(T_T)", "(;_;)", "(っ˘̩╭╮˘̩)っ", "(｡•́︿•̀｡)", "(╥﹏╥)", "(ಥ﹏ಥ)", "(；へ：)", "(´；ω；`)", "(｡╯︵╰｡)",
+            "(ノ_<。)", "(｡T ω T｡)", "(っ- ‸ – ς)", "(ᗒᗣᗕ)՞", "(个_个)", "(×﹏×)", "(╯︵╰,)", "(〒﹏〒)", "( ; ω ; )", "(ㄒoㄒ)"),
+        "Angry" to listOf("(╯°□°)╯︵ ┻━┻", "(ಠ_ಠ)", "(¬_¬)", "(╬ Ò﹏Ó)", "(ง •̀_•́)ง", "(҂` ﾛ ´)凸", "(；一_一)", "(눈_눈)", "(ò_óˇ)", "(ノಠ益ಠ)ノ",
+            "(＃`Д´)", "(╬▔皿▔)╯", "(ꐦ°᷄д°᷅)", "(`ε´)", "ヽ(`⌒´メ)ノ", "(╯‵□′)╯︵┻━┻", "┬─┬ノ( º _ ºノ)", "(ﾉ｀Д´)ﾉ", "(¬▂¬)", "(⋋▂⋌)"),
+        "Surprised" to listOf("(O_O)", "(⊙_⊙)", "(°ロ°)", "Σ(°△°|||)", "(◎_◎;)", "(ʘᗩʘ')", "w(°ｏ°)w", "(⊙ˍ⊙)", "∑(O_O;)", "(ﾟДﾟ;)",
+            "(°o°)", "( ꒪Д꒪)", "(゜゜)", "(°ー°〃)", "!!(⊙_⊙)!!"),
+        "Shrug" to listOf("¯\\_(ツ)_/¯", "┐(￣ヘ￣)┌", "╮(╯▽╰)╭", "¯\\(°_o)/¯", "┐(‘～`；)┌", "(☞ﾟヮﾟ)☞", "☜(ﾟヮﾟ☜)", "(•_•)", "(O_O)", "(⊙_⊙)",
+            "ʅ(°_°)ʃ", "┐(´д`)┌", "¯\\_(ಠ_ಠ)_/¯", "ヽ(ー_ー )ノ", "┐( ˘_˘ )┌", "(•_•) ( •_•)>⌐■-■ (⌐■_■)"),
+        "Sleepy" to listOf("(－_－) zzZ", "(∪｡∪)｡｡｡zzz", "(＿ ＿*) Z z z", "(ᴗ˳ᴗ)", "(-.-)Zzz", "(︶｡︶✽)", "(￣o￣) zzZZ", "(×_×)⌒☆", "(*ᴗ͈ˬᴗ͈)ꕤ*.ﾟ", "(-_-) zzz"),
+        "Dance" to listOf("♪┏(・o･)┛♪", "┗(＾0＾)┓", "ヾ(⌐■_■)ノ♪", "♪(┌・。・)┌", "(~˘▾˘)~", "~(˘▾˘~)", "┏(＾0＾)┛", "♬♩♪♩ ヽ(ˇ∀ˇ )ゞ", "(ﾉ≧ڡ≦)ﾉ♪", "ヘ(￣ー￣ヘ)"),
+        "Hug" to listOf("(づ｡◕‿‿◕｡)づ", "(っಠ‿ಠ)っ", "(つ≧▽≦)つ", "⊂(・▽・⊂)", "(⊃｡•́‿•̀｡)⊃", "(っ˘̩╭╮˘̩)っ", "(づ ◕‿◕ )づ", "⊂(￣▽￣)⊃", "(ﾉ´ヮ´)ﾉ*:･ﾟ✧", "(っ＾▿＾)۶🍸🌟🍺٩(˘◡˘ )"),
+        "Hello" to listOf("( ´ ▽ ` )ﾉ", "(^_^)/", "ヾ(・ω・*)", "(｡･∀･)ﾉﾞ", "(・_・)ノ", "(*・ω・)ﾉ", "ヾ(＾∇＾)", "(￣▽￣)ノ", "ヾ(☆▽☆)", "(ﾟ▽ﾟ)/",
+            "(^-^*)/", "ヾ(°∇°*)", "(ノ・∀・)ノ"),
+        "Food" to listOf("(っ˘ڡ˘ς)", "( ˘▽˘)っ♨", "(*´ڡ`●)", "(⌒▽⌒)☆🍕", "( ˘ ³˘)🍦", "(っ´ω`)ﾉ(╥ω╥)🍰", "ヾ(＾∇＾)🍔", "(￣￢￣ヾ)🍜", "( ´ ∀ `)ノ～ ♡🍫", "(o˘◡˘o)☕"),
+        "Animals" to listOf("ʕ•ᴥ•ʔ", "(=^･ω･^=)", "(=^･ｪ･^=)", "(^・x・^)", "▼・ᴥ・▼", "(◕(‘人‘)◕)", "(•ө•)", "くコ:彡", "(=①ω①=)", "ฅ^•ﻌ•^ฅ",
+            "ʕ ·ᴥ·ʔ", "ʕっ•ᴥ•ʔっ", "(ᵔᴥᵔ)", "/ᐠ｡ꞈ｡ᐟ\\", "(^._.^)ﾉ", "∪･ω･∪", "(・θ・)", "<コ:彡", "ζ°)))彡", "(｀(●●)´)"),
+        "Fight" to listOf("(ง'̀-'́)ง", "(ﾉ`Д´)ﾉ彡┻━┻", "(•̀ᴗ•́)و ̑̑", "( •̀ω•́ )σ", "(ﾒ` ﾛ ´)︻デ═一", "(ง •̀_•́)ง", "(ノ°益°)ノ", "ᕦ(ò_óˇ)ᕤ", "(๑•̀ㅂ•́)ง✧", "(╬ಠ益ಠ)"),
+        "Music" to listOf("♪～(´ε｀ )", "(￣▽￣)/♫•*¨*•.¸¸♪", "ヾ(´〇`)ﾉ♪♪♪", "(◕‿◕)♡♪", "♪♪ ヽ(ˇ∀ˇ )ゞ", "(˘▾˘)♫", "♬♫♪◖(●。●)◗♪♫♬", "(ﾉ^_^)ﾉ♫"),
+        "Sparkle" to listOf("✧･ﾟ: *✧･ﾟ:*", "★·.·´¯`·.·★", "｡.:*☆", "☆.｡.:*・ﾟ", "♡+:｡.｡:+♡", "★彡", "｡*ﾟ+.*.｡", "°˖✧◝(⁰▿⁰)◜✧˖°",
+            "✿.｡.:* ☆:**:. .:**:.☆*.:｡.✿", "⋆｡°✩", "꒰ঌ ໒꒱", "˚ʚ♡ɞ˚", "✩°｡⋆⸜ 🎧✮", "⋆⭒˚.⋆", "°❀⋆.ೃ࿔*:･", "✧˖°", "─── ⋆⋅☆⋅⋆ ───", "•°. *࿐")
     )
 
     fun showKaomoji(newPalette: NoxThemePalette) {
@@ -1191,6 +2069,14 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         addView(root)
     }
 
+    /** Bangla / Banglish / English GIF search ("হাসি", "jonmodin", "dance"). */
+    private var gifSearchRaw: String? = null
+
+    fun searchGifs(newPalette: NoxThemePalette, rawQuery: String) {
+        gifSearchRaw = rawQuery.trim().ifBlank { null }
+        showGif(newPalette)
+    }
+
     fun showGif(newPalette: NoxThemePalette) {
         palette = newPalette
         isShowingMenu = false
@@ -1215,8 +2101,16 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
             setPadding((6 * density).toInt(), (3 * density).toInt(), (6 * density).toInt(), (3 * density).toInt())
         }
+        tabBar.addView(searchChip(gifSearchRaw) {
+            if (gifSearchRaw != null) {
+                gifSearchRaw = null
+                showGif(palette)
+            } else {
+                listener?.onOpenMediaSearch(1)
+            }
+        })
         GiphyClient.categories.forEachIndexed { idx, (label, _) ->
-            val active = idx == selectedGifCategory
+            val active = idx == selectedGifCategory && gifSearchRaw == null
             tabBar.addView(TextView(context).apply {
                 text = label
                 gravity = Gravity.CENTER
@@ -1235,6 +2129,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
                 }
                 setOnClickListener {
                     selectedGifCategory = idx
+                    gifSearchRaw = null
                     showGif(palette)
                 }
             })
@@ -1257,7 +2152,8 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         root.addView(buildMediaBottomBar(ToolPanelType.GIF))
         addView(root)
 
-        val query = GiphyClient.categories[selectedGifCategory].second
+        val query = gifSearchRaw?.let { com.nox.keyboard.engine.BanglaSearchTranslator.toEnglish(it) }
+            ?: GiphyClient.categories[selectedGifCategory].second
         gifLoadJob = panelScope.launch {
             val res = GiphyClient.fetchGifs(query, limit = 14)
             res.onSuccess { items ->

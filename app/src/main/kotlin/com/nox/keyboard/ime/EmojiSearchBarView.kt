@@ -129,6 +129,46 @@ class EmojiSearchBarView(context: Context) : LinearLayout(context) {
         resultsScroll.scrollTo(0, 0)
     }
 
+    /** GIF / Sticker search mode: the typed query plus tappable search chips (v1.2.0). */
+    fun updateMedia(query: String, placeholder: String, chips: List<String>) {
+        queryView.text = if (query.isEmpty()) "🔍  $placeholder" else "🔍  $query▏"
+        queryView.alpha = if (query.isEmpty()) 0.7f else 1f
+        resultsRow.removeAllViews()
+        if (chips.isEmpty()) {
+            resultsRow.addView(TextView(context).apply {
+                text = if (query.isEmpty()) "Type, then press Enter ↵" else "Press Enter ↵ to search"
+                setTextColor(palette.hintText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding(dp(12f), 0, dp(12f), 0)
+            })
+            return
+        }
+        chips.forEach { chip ->
+            resultsRow.addView(TextView(context).apply {
+                text = chip
+                gravity = Gravity.CENTER
+                setTextColor(palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setPadding(dp(14f), 0, dp(14f), 0)
+                layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(36f)).apply {
+                    marginEnd = dp(6f)
+                }
+                background = StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
+                        setColor(palette.keyPressedBg)
+                        cornerRadius = 18f * density
+                    })
+                    addState(intArrayOf(), GradientDrawable().apply {
+                        setColor(palette.functionalKeyBg)
+                        cornerRadius = 18f * density
+                    })
+                }
+                setOnClickListener { listener?.onEmojiSearchPick(chip) }
+            })
+        }
+        resultsScroll.scrollTo(0, 0)
+    }
+
     override fun setVisibility(visibility: Int) {
         super.setVisibility(visibility)
         if (visibility == View.VISIBLE) applyTheme(palette)

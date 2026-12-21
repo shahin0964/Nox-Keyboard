@@ -7,24 +7,14 @@
         android:icon="@mipmap/ic_launcher"
         android:imeSubtypeLocale="en_US"
         android:imeSubtypeMode="keyboard"
-        android:label="@string/subtype_en" />
+        android:label="@string/subtype_en"
+        android:imeSubtypeExtraValue="AsciiCapable,EmojiCapable"
+        android:isAsciiCapable="true" />
 
-    <subtype
-        android:icon="@mipmap/ic_launcher"
-        android:imeSubtypeLocale="bn_BD"
-        android:imeSubtypeMode="keyboard"
-        android:label="@string/subtype_bn_avro" />
-
-    <subtype
-        android:icon="@mipmap/ic_launcher"
-        android:imeSubtypeLocale="bn_BD"
-        android:imeSubtypeMode="keyboard"
-        android:label="@string/subtype_bn_probhat" />
-
-    <subtype
-        android:icon="@mipmap/ic_launcher"
-        android:imeSubtypeLocale="bn_BD"
-        android:imeSubtypeMode="keyboard"
-        android:label="@string/subtype_bn_jatiyo" />
+    <!--
+        Only ONE subtype on purpose: Nox switches English / Avro / Probhat / Jatiyo itself
+        (globe key & space swipe). Declaring 4 subtypes made Android think there were
+        4 keyboards and keep its own "switch keyboard" button in the navigation bar.
+    -->
 
 </input-method>

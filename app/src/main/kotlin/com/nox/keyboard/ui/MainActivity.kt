@@ -48,7 +48,10 @@ enum class AppScreen {
     PRIVACY,
     ABOUT,
     CRASH_REPORTS,
-    STICKER_MAKER
+    STICKER_MAKER,
+    PRO_TOOLS,
+    QUICK_PHRASES,
+    TYPING_STATS
 }
 
 class MainActivity : ComponentActivity() {
@@ -102,6 +105,9 @@ class MainActivity : ComponentActivity() {
             "settings" -> AppScreen.SETTINGS
             "customize" -> AppScreen.CUSTOMIZE
             "fonts" -> AppScreen.FONTS
+            "protools" -> AppScreen.PRO_TOOLS
+            "phrases" -> AppScreen.QUICK_PHRASES
+            "stats" -> AppScreen.TYPING_STATS
             else -> AppScreen.HOME
         }
     }
@@ -180,7 +186,10 @@ private fun NoxCompanionRoot(
         AppScreen.PREFERENCES,
         AppScreen.PRIVACY,
         AppScreen.ABOUT,
-        AppScreen.CRASH_REPORTS
+        AppScreen.CRASH_REPORTS,
+        AppScreen.PRO_TOOLS,
+        AppScreen.QUICK_PHRASES,
+        AppScreen.TYPING_STATS
     )
 
     BackHandler(enabled = currentScreen != AppScreen.HOME && currentScreen != AppScreen.ONBOARDING) {
@@ -292,6 +301,23 @@ private fun NoxCompanionRoot(
 
         AppScreen.STICKER_MAKER -> StickerMakerScreen(
             onBack = { currentScreen = AppScreen.HOME },
+            onNavigate = { currentScreen = it }
+        )
+
+        AppScreen.PRO_TOOLS -> ProToolsScreen(
+            settings = settings,
+            prefsRepo = prefsRepo,
+            onBack = { currentScreen = AppScreen.SETTINGS },
+            onNavigate = { currentScreen = it }
+        )
+
+        AppScreen.QUICK_PHRASES -> QuickPhrasesScreen(
+            onBack = { currentScreen = AppScreen.SETTINGS },
+            onNavigate = { currentScreen = it }
+        )
+
+        AppScreen.TYPING_STATS -> TypingStatsScreen(
+            onBack = { currentScreen = AppScreen.SETTINGS },
             onNavigate = { currentScreen = it }
         )
     }

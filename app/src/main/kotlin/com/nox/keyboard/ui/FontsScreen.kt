@@ -73,7 +73,7 @@ fun FontsScreen(
 
     NoxSubScreenScaffold(
         title = "Stylish Fonts",
-        subtitle = "17 Unicode fonts + keycap styles (synced with ⊞ menu)",
+        subtitle = "37 Unicode fonts + keycap styles (synced with ⊞ menu)",
         headerIcon = Icons.Rounded.FontDownload,
         onBack = onBack,
         activeTab = AppScreen.FONTS,
