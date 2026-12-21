@@ -235,7 +235,11 @@ object AvroPhoneticEngine {
     fun transliterate(input: String): String {
         if (input.isEmpty()) return ""
         val lower = input.lowercase()
+        // What the user picked before for this exact Banglish spelling wins
+        BanglishLearner.lookup(lower)?.let { return it }
         commonOverrides[lower]?.firstOrNull()?.let { return it }
+        // Correctly spelled English word → its real Bangla pronunciation (computer → কম্পিউটার)
+        EnglishBanglaLexicon.lookup(input)?.let { return it }
         return convertCore(input, preferInitialAAsAA = true, preferFinalOAsKar = false)
     }
 
@@ -244,7 +248,9 @@ object AvroPhoneticEngine {
         val out = LinkedHashSet<String>()
         val lower = input.lowercase()
 
+        BanglishLearner.lookup(lower)?.let { out.add(it) }
         commonOverrides[lower]?.forEach { out.add(it) }
+        EnglishBanglaLexicon.lookup(input)?.let { out.add(it) }
 
         out.add(convertCore(input, preferInitialAAsAA = true, preferFinalOAsKar = false))
         out.add(convertCore(input, preferInitialAAsAA = true, preferFinalOAsKar = true))

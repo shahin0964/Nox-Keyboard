@@ -239,7 +239,7 @@ private fun ValuePill(text: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.85f))
+            .background(NoxPalette.AccentPurple.copy(alpha = 0.18f))
             .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
         Text(text, color = NoxPalette.AccentPurple, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold)

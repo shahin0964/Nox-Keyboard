@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Image
@@ -61,6 +62,7 @@ fun SettingsHubScreen(
     onBack: () -> Unit,
     onNavigate: (AppScreen) -> Unit
 ) {
+    val context = LocalContext.current
     NoxSubScreenScaffold(
         title = "Settings",
         subtitle = "Tap any option to configure",
@@ -117,6 +119,17 @@ fun SettingsHubScreen(
             iconTint = Color(0xFFBE185D),
             icon = Icons.Rounded.Shield,
             onClick = { onNavigate(AppScreen.PRIVACY) }
+        )
+
+        val crashCount = remember { com.nox.keyboard.diag.NoxCrashReporter.fatalCount(context) }
+        NoxNavPillRow(
+            title = "Crash Reports",
+            subtitle = if (crashCount > 0) "$crashCount crash(es) saved — tap to copy & share" else "No crashes recorded",
+            gradientColors = NoxPalette.Rose,
+            badgeColor = Color(0xFFFDA4AF),
+            iconTint = Color(0xFFBE185D),
+            icon = Icons.Rounded.BugReport,
+            onClick = { onNavigate(AppScreen.CRASH_REPORTS) }
         )
 
         NoxNavPillRow(
@@ -362,7 +375,8 @@ fun PrivacyScreen(
                     selected = false,
                     onClick = {
                         userDictStore.clearAll()
-                        statusBanner = "Learned dictionary cleared."
+                        com.nox.keyboard.engine.BanglishLearner.clearAll()
+                        statusBanner = "Learned words & Banglish picks cleared."
                     },
                     modifier = Modifier.weight(1f)
                 )

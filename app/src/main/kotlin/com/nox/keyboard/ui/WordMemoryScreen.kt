@@ -64,7 +64,7 @@ fun WordMemoryScreen(
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = NoxPalette.AccentPurple,
-                    unfocusedBorderColor = Color(0xFFCBD5E1)
+                    unfocusedBorderColor = Color(0x33FFFFFF)
                 )
             )
             Spacer(Modifier.height(8.dp))
@@ -77,7 +77,7 @@ fun WordMemoryScreen(
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = NoxPalette.AccentPurple,
-                    unfocusedBorderColor = Color(0xFFCBD5E1)
+                    unfocusedBorderColor = Color(0x33FFFFFF)
                 )
             )
             Spacer(Modifier.height(12.dp))
@@ -144,14 +144,14 @@ fun WordMemoryScreen(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.75f))
+                                .background(Color(0x33F87171))
                                 .clickable {
                                     userDictStore.deleteWord(entry.word)
                                     words = userDictStore.getAllWords()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
                         }
                     }
                 }

@@ -25,7 +25,11 @@ data class NoxThemePalette(
     val isDark: Boolean = false,
     val animatedStyle: String? = null, // "aurora", "cyber", "sunset", "emerald", "crystal", "gold", "ruby", "pearl"
     val is3d: Boolean = false,
-    val isPure3dGlossy: Boolean = false
+    val isPure3dGlossy: Boolean = false,
+    /** Optional static gradient drawn behind the keys (premium themes). */
+    val bgGradient: List<Int>? = null,
+    /** Premium collection name ("Luxe", "Live", "Glossy 3D", "Bangladesh", "Pastel"). */
+    val collection: String? = null
 )
 
 object NoxThemeCatalog {
@@ -495,6 +499,7 @@ object NoxThemeCatalog {
             "nox_teal" -> noxTeal
             "ocean" -> oceanBlue
             "material_you" -> resolveDynamic(context, isNight)
+            in NoxPremiumThemes.byId -> NoxPremiumThemes.byId.getValue(settings.themeId)
             "custom" -> buildCustom(settings)
             else -> {
                 if (settings.themeId.startsWith("cloud_")) {
@@ -549,6 +554,9 @@ object NoxThemeCatalog {
         val func = blendColor(bg, key, 0.65f)
         val accentLum = (0.299 * Color.red(accent) + 0.587 * Color.green(accent) + 0.114 * Color.blue(accent)) / 255.0
         val actionText = if (accentLum < 0.55) Color.WHITE else 0xFF0A1414.toInt()
+        val effect = settings.customEffect.takeIf { it.isNotBlank() && it != "none" }
+        val translucent = effect != null
+        fun withA(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
 
         return NoxThemePalette(
             id = "custom",
@@ -568,7 +576,18 @@ object NoxThemeCatalog {
             suggestionPrimaryBg = blendColor(bg, accent, 0.22f),
             keyBorders = settings.keyBorders,
             isDark = darkKey
-        )
+        ).let { p ->
+            if (!translucent && !settings.customGlossy && settings.customBg2Color == 0) p
+            else p.copy(
+                keyBg = if (translucent) withA(key, 0xCC) else key,
+                functionalKeyBg = if (translucent) withA(func, 0xCC) else func,
+                dividerColor = blendColor(accent, Color.WHITE, 0.35f),
+                animatedStyle = effect,
+                is3d = translucent || settings.customGlossy,
+                isPure3dGlossy = settings.customGlossy,
+                bgGradient = if (settings.customBg2Color != 0) listOf(bg, settings.customBg2Color) else null
+            )
+        }
     }
 
     private fun blendColor(from: Int, to: Int, ratio: Float): Int {

@@ -46,6 +46,9 @@ data class NoxSettings(
     val customAccentColor: Int = 0xFF0D9488.toInt(),
     val customPhotoUri: String = "",
     val customPhotoAlpha: Int = 65,
+    val customBg2Color: Int = 0, // 0 = no gradient
+    val customEffect: String = "none", // none, stars, snow, bubbles, hearts, fireflies, borealis, synthwave, orb
+    val customGlossy: Boolean = false,
     val heightScalePercent: Int = 100, // 85..125
     val numberRow: Boolean = false,
     val showHintLabels: Boolean = true,
@@ -95,6 +98,9 @@ class NoxPreferencesRepository(private val context: Context) {
         val CUSTOM_ACCENT_COLOR = intPreferencesKey("custom_accent_color")
         val CUSTOM_PHOTO_URI = stringPreferencesKey("custom_photo_uri")
         val CUSTOM_PHOTO_ALPHA = intPreferencesKey("custom_photo_alpha")
+        val CUSTOM_BG2_COLOR = intPreferencesKey("custom_bg2_color")
+        val CUSTOM_EFFECT = stringPreferencesKey("custom_effect")
+        val CUSTOM_GLOSSY = booleanPreferencesKey("custom_glossy")
         val HEIGHT_SCALE = intPreferencesKey("height_scale")
         val NUMBER_ROW = booleanPreferencesKey("number_row")
         val SHOW_HINTS = booleanPreferencesKey("show_hints")
@@ -134,6 +140,9 @@ class NoxPreferencesRepository(private val context: Context) {
             customAccentColor = p[Keys.CUSTOM_ACCENT_COLOR] ?: 0xFF0D9488.toInt(),
             customPhotoUri = p[Keys.CUSTOM_PHOTO_URI] ?: "",
             customPhotoAlpha = p[Keys.CUSTOM_PHOTO_ALPHA] ?: 65,
+            customBg2Color = p[Keys.CUSTOM_BG2_COLOR] ?: 0,
+            customEffect = p[Keys.CUSTOM_EFFECT] ?: "none",
+            customGlossy = p[Keys.CUSTOM_GLOSSY] ?: false,
             heightScalePercent = p[Keys.HEIGHT_SCALE] ?: 100,
             numberRow = p[Keys.NUMBER_ROW] ?: false,
             showHintLabels = p[Keys.SHOW_HINTS] ?: true,

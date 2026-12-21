@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -75,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nox.keyboard.data.CloudThemeRepository
 import com.nox.keyboard.data.NoxPreferencesRepository
+import com.nox.keyboard.data.NoxPremiumThemes
 import com.nox.keyboard.data.NoxSettings
 import com.nox.keyboard.data.NoxThemeCatalog
 import com.nox.keyboard.data.NoxThemePalette
@@ -95,6 +97,8 @@ fun ThemeStudioScreen(
     var selectedSubTab by remember { mutableIntStateOf(0) } // 0=Themes, 1=Colors, 2=Fonts, 3=Key Style
     var pendingThemeId by remember(settings.themeId) { mutableStateOf(settings.themeId) }
     var showAllThemes by remember { mutableStateOf(false) }
+    var premiumFilter by remember { mutableStateOf<String?>(null) }
+    var showAllPremium by remember { mutableStateOf(false) }
     var appliedNotice by remember { mutableStateOf(false) }
     var cloudThemes by remember { mutableStateOf(CloudThemeRepository.loadCachedConfig(context).themes) }
     var isProUnlocked by remember { mutableStateOf(CloudThemeRepository.isProUnlocked(context)) }
@@ -107,6 +111,9 @@ fun ThemeStudioScreen(
             cloudThemes = snap.themes
         }
     }
+
+    val proLockActive = CloudThemeRepository.isConfigured() && !isProUnlocked
+    fun isLocked(id: String) = proLockActive && NoxPremiumThemes.isPro(id)
 
     val previewSettings = remember(settings, pendingThemeId) {
         settings.copy(themeId = pendingThemeId)
@@ -186,11 +193,7 @@ fun ThemeStudioScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0A144A), Color(0xFF0A1138), Color(0xFF070C24))
-                )
-            )
+            .background(NoxPalette.PageBrush)
     ) {
         Column(
             modifier = Modifier
@@ -296,6 +299,110 @@ fun ThemeStudioScreen(
             // ==================== SUB-TAB CONTENT ====================
             when (selectedSubTab) {
                 0 -> {
+                    // ==================== PREMIUM COLLECTION ====================
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = Color(0xFFF5C451), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Premium Collection", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text("${NoxPremiumThemes.all.size} handcrafted themes", color = Color(0xFF94A3B8), fontSize = 11.5.sp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.horizontalGradient(listOf(Color(0xFFF5C451), Color(0xFFE8A33D))))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text("NEW", color = Color(0xFF1C1408), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DarkFilterPill("All", selected = premiumFilter == null) {
+                            premiumFilter = null
+                            showAllPremium = false
+                        }
+                        NoxPremiumThemes.collections.forEach { col ->
+                            DarkFilterPill(col, selected = premiumFilter == col) {
+                                premiumFilter = col
+                                showAllPremium = false
+                            }
+                        }
+                    }
+
+                    val premiumList = NoxPremiumThemes.inCollection(premiumFilter)
+                    val premiumVisible = if (showAllPremium || premiumList.size <= 8) premiumList else premiumList.take(8)
+                    premiumVisible.chunked(2).forEach { pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pair.forEach { pal ->
+                                val selected = pendingThemeId == pal.id
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    MiniKeyboardThemeTile(
+                                        palette = pal,
+                                        selected = selected,
+                                        is3dBadge = pal.animatedStyle != null || pal.isPure3dGlossy,
+                                        badgeLabel = when {
+                                            isLocked(pal.id) -> "🔒 PRO"
+                                            NoxPremiumThemes.isPro(pal.id) -> "PRO"
+                                            pal.isPure3dGlossy -> "3D"
+                                            pal.animatedStyle != null -> "LIVE"
+                                            else -> null
+                                        },
+                                        onClick = {
+                                            pendingThemeId = pal.id
+                                            appliedNotice = false
+                                        }
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(11.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(pal.actionKeyBg))
+                                                .border(1.5.dp, Color.White, CircleShape)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(pal.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    if (premiumList.size > 8) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .border(1.dp, Color(0x33F5C451), RoundedCornerShape(18.dp))
+                                .clickable { showAllPremium = !showAllPremium }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (showAllPremium) "Show less" else "Show all ${premiumList.size} themes",
+                                color = Color(0xFFF5C451),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
                     // Pure 3D Floating Glossy Themes Section
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -509,6 +616,82 @@ fun ThemeStudioScreen(
                 }
 
                 1 -> {
+                    // ==================== THEME MAKER (v1.1.0) ====================
+                    fun makeCustom(block: suspend () -> Unit) {
+                        pendingThemeId = "custom"
+                        appliedNotice = false
+                        scope.launch {
+                            block()
+                            prefsRepo.updateString(NoxPreferencesRepository.Keys.THEME_ID, "custom")
+                        }
+                    }
+                    DarkGlassCard {
+                        Text("Theme Maker", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Build your own keyboard theme — changes show in the preview below", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                        Spacer(Modifier.height(12.dp))
+
+                        Text("Background", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        ColorSwatchRow(
+                            colors = listOf(0xFF0B0B0D, 0xFF0A102E, 0xFF1A0B2E, 0xFF04251B, 0xFF2B0A06, 0xFF1E2228, 0xFFEAECEF, 0xFFFCE4EC),
+                            selected = if (pendingThemeId == "custom") settings.customBgColor else null
+                        ) { c -> makeCustom { prefsRepo.updateInt(NoxPreferencesRepository.Keys.CUSTOM_BG_COLOR, c) } }
+
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Gradient", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            if (settings.customBg2Color != 0) {
+                                DarkFilterPill("Off", selected = false) {
+                                    makeCustom { prefsRepo.updateInt(NoxPreferencesRepository.Keys.CUSTOM_BG2_COLOR, 0) }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        ColorSwatchRow(
+                            colors = listOf(0xFF4C1D95, 0xFF1D4ED8, 0xFF0F766E, 0xFFBE185D, 0xFFB45309, 0xFF000000, 0xFF7DD3FC, 0xFFFBCFE8),
+                            selected = if (pendingThemeId == "custom" && settings.customBg2Color != 0) settings.customBg2Color else null
+                        ) { c -> makeCustom { prefsRepo.updateInt(NoxPreferencesRepository.Keys.CUSTOM_BG2_COLOR, c) } }
+
+                        Spacer(Modifier.height(12.dp))
+                        Text("Keys", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        ColorSwatchRow(
+                            colors = listOf(0xFF1C1C21, 0xFF2B2F36, 0xFF1B244D, 0xFF34205A, 0xFF0B3D2E, 0xFF4A140C, 0xFFFFFFFF, 0xFFFFF6F3),
+                            selected = if (pendingThemeId == "custom") settings.customKeyColor else null
+                        ) { c -> makeCustom { prefsRepo.updateInt(NoxPreferencesRepository.Keys.CUSTOM_KEY_COLOR, c) } }
+
+                        Spacer(Modifier.height(12.dp))
+                        Text("Live Effect", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "none" to "None", "stars" to "✨ Stars", "snow" to "❄ Snow", "bubbles" to "🫧 Bubbles",
+                                "hearts" to "❤ Hearts", "fireflies" to "🌟 Fireflies", "borealis" to "🌌 Aurora",
+                                "synthwave" to "🌆 Synthwave", "orb" to "🔮 Glow"
+                            ).forEach { (id, label) ->
+                                DarkFilterPill(label, selected = pendingThemeId == "custom" && settings.customEffect == id) {
+                                    makeCustom { prefsRepo.updateString(NoxPreferencesRepository.Keys.CUSTOM_EFFECT, id) }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Glossy 3D Keys", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("Floating shiny keycaps", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                            }
+                            Switch(
+                                checked = settings.customGlossy,
+                                onCheckedChange = { on -> makeCustom { prefsRepo.updateBoolean(NoxPreferencesRepository.Keys.CUSTOM_GLOSSY, on) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF7C3AED))
+                            )
+                        }
+                    }
+
                     // Colors & Photo sub-tab
                     DarkGlassCard {
                         Text("Custom Accent Color", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -645,6 +828,42 @@ fun ThemeStudioScreen(
                 }
             }
 
+            if (showRedeemDialog && selectedSubTab != 0) {
+                AlertDialog(
+                    onDismissRequest = { showRedeemDialog = false },
+                    title = { Text("Unlock Nox Pro", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Enter your Nox Pro Redeem Code to unlock all Pro themes.", fontSize = 13.sp)
+                            OutlinedTextField(
+                                value = redeemCodeInput,
+                                onValueChange = { redeemCodeInput = it },
+                                singleLine = true,
+                                label = { Text("Redeem Code (e.g. NOX-PRO-XXXX)") }
+                            )
+                            if (redeemStatus.isNotBlank()) {
+                                Text(redeemStatus, color = Color(0xFF22D3EE), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            scope.launch {
+                                redeemStatus = "Checking code…"
+                                CloudThemeRepository.redeemProCode(context, redeemCodeInput)
+                                    .onSuccess { msg ->
+                                        isProUnlocked = true
+                                        redeemStatus = msg
+                                        showRedeemDialog = false
+                                    }
+                                    .onFailure { err -> redeemStatus = err.message ?: "Invalid code" }
+                            }
+                        }) { Text("Redeem") }
+                    },
+                    dismissButton = { TextButton(onClick = { showRedeemDialog = false }) { Text("Cancel") } }
+                )
+            }
+
             // ==================== LIVE KEY PREVIEW CARD ====================
             DarkGlassCard {
                 Row(
@@ -707,10 +926,15 @@ fun ThemeStudioScreen(
                         )
                     )
                     .clickable {
-                        scope.launch {
-                            prefsRepo.updateString(NoxPreferencesRepository.Keys.THEME_ID, pendingThemeId)
+                        if (isLocked(pendingThemeId)) {
+                            redeemStatus = ""
+                            showRedeemDialog = true
+                        } else {
+                            scope.launch {
+                                prefsRepo.updateString(NoxPreferencesRepository.Keys.THEME_ID, pendingThemeId)
+                            }
+                            appliedNotice = true
                         }
-                        appliedNotice = true
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -718,7 +942,11 @@ fun ThemeStudioScreen(
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (appliedNotice) "Theme Applied!" else "Apply Theme",
+                        text = when {
+                            isLocked(pendingThemeId) -> "Unlock with Pro Code"
+                            appliedNotice -> "Theme Applied!"
+                            else -> "Apply Theme"
+                        },
                         color = Color.White,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
@@ -752,14 +980,14 @@ private fun DarkFilterPill(
             .clip(shape)
             .background(
                 if (selected) Brush.horizontalGradient(listOf(Color(0xFFD946EF), Color(0xFF7C3AED), Color(0xFF4F46E5)))
-                else Brush.horizontalGradient(listOf(Color(0xFF162052), Color(0xFF131B45)))
+                else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.04f)))
             )
             .border(
                 width = 1.dp,
-                color = if (selected) Color(0xAAFFFFFF) else Color(0x4460A5FA),
+                color = if (selected) Color(0x88FFFFFF) else Color(0x22FFFFFF),
                 shape = shape
             )
-            .clickable(onClick = onClick)
+            .noxPressable(onClick = onClick, pressedScale = 0.94f)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -779,22 +1007,26 @@ private fun MiniKeyboardThemeTile(
     palette: NoxThemePalette,
     selected: Boolean,
     is3dBadge: Boolean = false,
+    badgeLabel: String? = null,
     onClick: () -> Unit
 ) {
+    val tileBg: Brush = palette.bgGradient?.takeIf { it.size >= 2 }?.let { g ->
+        Brush.linearGradient(g.map { Color(it) })
+    } ?: Brush.linearGradient(listOf(Color(palette.keyboardBg), Color(palette.keyboardBg)))
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .shadow(if (selected) 10.dp else 4.dp, shape, ambientColor = Color(0xFF38BDF8), spotColor = Color(0xFF6366F1))
             .clip(shape)
-            .background(Color(palette.keyboardBg))
+            .background(tileBg)
             .border(
                 width = if (selected) 2.2.dp else 1.dp,
                 brush = if (selected) Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFFA855F7), Color(0xFF38BDF8)))
                 else Brush.linearGradient(listOf(Color(0x55FFFFFF), Color(0x22FFFFFF))),
                 shape = shape
             )
-            .clickable(onClick = onClick)
+            .noxPressable(onClick = onClick, pressedScale = 0.96f)
             .padding(6.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -816,7 +1048,7 @@ private fun MiniKeyboardThemeTile(
                     .background(Brush.horizontalGradient(listOf(Color(0xFFD946EF), Color(0xFF06B6D4))))
                     .padding(horizontal = 5.dp, vertical = 2.dp)
             ) {
-                Text("3D", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+                Text(badgeLabel ?: "3D", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
 
@@ -877,12 +1109,8 @@ private fun DarkGlassCard(content: @Composable androidx.compose.foundation.layou
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF142466).copy(alpha = 0.85f), Color(0xFF10194A).copy(alpha = 0.92f))
-                )
-            )
-            .border(1.dp, Color(0x5560A5FA), shape)
+            .background(Brush.linearGradient(NoxPalette.SoftWhite))
+            .border(1.dp, NoxPalette.GlassBorder, shape)
             .padding(14.dp)
     ) {
         Column(content = content)
@@ -907,5 +1135,36 @@ private fun ColorfulPaletteGraphic(modifier: Modifier = Modifier) {
         drawCircle(Color(0xFF22C55E), radius = w * 0.08f, center = Offset(w * 0.28f, h * 0.55f))
         // Thumb hole
         drawCircle(Color(0xFF1E296B), radius = w * 0.11f, center = Offset(w * 0.58f, h * 0.68f))
+    }
+}
+
+@Composable
+private fun ColorSwatchRow(colors: List<Long>, selected: Int?, onPick: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        colors.forEach { hex ->
+            val c = hex.toInt()
+            val active = selected == c
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(c))
+                    .border(if (active) 3.dp else 1.dp, if (active) Color(0xFF22D3EE) else Color(0x55FFFFFF), CircleShape)
+                    .noxPressable(onClick = { onPick(c) }, pressedScale = 0.88f),
+                contentAlignment = Alignment.Center
+            ) {
+                if (active) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = if ((c and 0xFFFFFF) > 0x888888) Color(0xFF111827) else Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
     }
 }

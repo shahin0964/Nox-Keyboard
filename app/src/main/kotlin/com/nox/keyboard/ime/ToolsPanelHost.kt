@@ -12,7 +12,11 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.os.Looper
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.GridLayout
@@ -33,6 +37,7 @@ import com.nox.keyboard.engine.BanglaStickerItem
 import com.nox.keyboard.engine.GifItem
 import com.nox.keyboard.engine.GiphyClient
 import com.nox.keyboard.engine.StylishFontEngine
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,6 +59,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         fun onInsertText(text: String)
         fun onInsertImageUri(uriString: String)
         fun onSendBanglaSticker(item: BanglaStickerItem)
+        fun onSendMySticker(path: String)
         fun onSendGiphyGif(item: GifItem)
         fun onSelectTypingFont(fontId: String)
         fun onSwitchLayout(layout: KeyboardLayoutId)
@@ -72,6 +78,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         fun onDeleteClipboardItem(id: Long)
         fun onClearClipboard()
         fun onRefreshClipboard()
+        fun onOpenEmojiSearch()
         fun onCursorMove(dx: Int, dy: Int, selecting: Boolean)
         fun onEditorCommand(cmd: String) // "select_all", "copy", "cut", "paste", "home", "end"
         fun onVoiceStart()
@@ -81,7 +88,10 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     var listener: Listener? = null
 
     private val density = resources.displayMetrics.density
-    private val panelScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val panelScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, t -> com.nox.keyboard.diag.NoxCrashReporter.recordNonFatal("Keyboard panel task", t) }
+    )
     private var gifLoadJob: Job? = null
     private var palette: NoxThemePalette = NoxThemeCatalog.classicDark
     private val recentPrefs = context.getSharedPreferences("nox_recent_emojis", Context.MODE_PRIVATE)
@@ -92,6 +102,8 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         if (raw.isBlank()) return listOf("😂", "❤️", "🔥", "👍", "🙏", "😍", "😊", "🇧🇩", "🎉", "😭", "🥰", "✨")
         return raw.split("\u001F").filter { it.isNotBlank() }
     }
+
+    fun recordRecentEmojiPublic(emo: String) = recordRecentEmoji(emo)
 
     private fun recordRecentEmoji(emo: String) {
         val cur = loadRecentEmojis().toMutableList()
@@ -116,24 +128,54 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
     private var isHorizontalSwiping = false
     private var swipeContentView: View? = null
 
+    // ===== Butter-smooth page swiping (menu pages & emoji categories) — v1.0.15 =====
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val minFlingVelocity = 650f * density
+    private var velocityTracker: VelocityTracker? = null
+    private var dragOriginX = 0f
+    private var isPageAnimating = false
+    private var lastEmojiTabScrollX = 0
+
+    private fun trackVelocity(ev: MotionEvent) {
+        val vt = velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }
+        vt.addMovement(ev)
+    }
+
+    private fun recycleVelocity() {
+        velocityTracker?.recycle()
+        velocityTracker = null
+    }
+
+    private fun swipeIndexInfo(): Pair<Int, Int> =
+        if (isShowingMenu) menuPage to 2 else selectedEmojiCategory to emojiCategories.lastIndex
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (!isShowingMenu && !isShowingEmoji) return super.onInterceptTouchEvent(ev)
+        if (isPageAnimating) return true
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                recycleVelocity()
+                trackVelocity(ev)
                 swipeStartX = ev.x
                 swipeStartY = ev.y
                 isHorizontalSwiping = false
             }
             MotionEvent.ACTION_MOVE -> {
+                trackVelocity(ev)
                 val dx = abs(ev.x - swipeStartX)
                 val dy = abs(ev.y - swipeStartY)
-                if (dx > 18f * density && dx > dy * 1.25f) {
+                if (dx > touchSlop && dx > dy * 1.15f) {
                     isHorizontalSwiping = true
+                    // Start the drag exactly where the finger is now → no jump
+                    dragOriginX = ev.x
+                    swipeContentView?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     return true
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 isHorizontalSwiping = false
+                recycleVelocity()
             }
         }
         return super.onInterceptTouchEvent(ev)
@@ -141,59 +183,130 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isShowingMenu && !isShowingEmoji) return super.onTouchEvent(event)
+        if (isPageAnimating) return true
         val content = swipeContentView
-        val curIndex = if (isShowingMenu) menuPage else selectedEmojiCategory
-        val maxIndex = if (isShowingMenu) 2 else emojiCategories.lastIndex
+        val (curIndex, maxIndex) = swipeIndexInfo()
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                recycleVelocity()
+                trackVelocity(event)
                 swipeStartX = event.x
                 swipeStartY = event.y
+                dragOriginX = event.x
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val rawDx = event.x - swipeStartX
+                trackVelocity(event)
+                if (!isHorizontalSwiping) {
+                    if (abs(event.x - swipeStartX) <= touchSlop) return true
+                    isHorizontalSwiping = true
+                    dragOriginX = event.x
+                    content?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                }
+                val rawDx = event.x - dragOriginX
                 val atEdge = (curIndex == 0 && rawDx > 0f) || (curIndex == maxIndex && rawDx < 0f)
-                val visualDx = if (atEdge) rawDx * 0.28f else rawDx
+                // Rubber-band resistance at the first/last page
+                val visualDx = if (atEdge) rawDx / (1f + abs(rawDx) / (90f * density)) else rawDx
                 content?.translationX = visualDx
-                content?.alpha = (1f - (abs(visualDx) / (width.coerceAtLeast(1) * 1.3f))).coerceIn(0.45f, 1f)
+                content?.alpha = 1f - (abs(visualDx) / width.coerceAtLeast(1)) * 0.25f
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                val dx = event.x - swipeStartX
-                val threshold = maxOf(42f * density, width * 0.18f)
+                trackVelocity(event)
+                val vt = velocityTracker
+                vt?.computeCurrentVelocity(1000)
+                val vx = vt?.xVelocity ?: 0f
+                recycleVelocity()
+
+                val dx = event.x - dragOriginX
+                val threshold = maxOf(36f * density, width * 0.16f)
+                val wantsNext = dx < -threshold || (vx < -minFlingVelocity && dx < 0f)
+                val wantsPrev = dx > threshold || (vx > minFlingVelocity && dx > 0f)
                 val nextIndex = when {
-                    dx < -threshold && curIndex < maxIndex -> curIndex + 1
-                    dx > threshold && curIndex > 0 -> curIndex - 1
+                    isHorizontalSwiping && wantsNext && curIndex < maxIndex -> curIndex + 1
+                    isHorizontalSwiping && wantsPrev && curIndex > 0 -> curIndex - 1
                     else -> curIndex
                 }
+                isHorizontalSwiping = false
                 if (nextIndex != curIndex) {
                     val slideDir = if (nextIndex > curIndex) -1 else 1
-                    if (isShowingMenu) {
-                        menuPage = nextIndex
-                        showMenu(palette, currentActiveLayout, oneHandedActive, floatingActive, animateFromDir = slideDir)
-                    } else {
-                        selectedEmojiCategory = nextIndex
-                        showEmoji(palette, animateFromDir = slideDir)
+                    slideOutThen(content, slideDir, vx) {
+                        if (isShowingMenu) {
+                            menuPage = nextIndex
+                            showMenu(palette, currentActiveLayout, oneHandedActive, floatingActive, animateFromDir = slideDir)
+                        } else if (isShowingEmoji) {
+                            selectedEmojiCategory = nextIndex
+                            showEmoji(palette, animateFromDir = slideDir)
+                        }
                     }
                 } else {
-                    content?.animate()
-                        ?.translationX(0f)
-                        ?.alpha(1f)
-                        ?.setDuration(190L)
-                        ?.setInterpolator(DecelerateInterpolator(1.8f))
-                        ?.start()
+                    settleBack(content)
                 }
-                isHorizontalSwiping = false
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                content?.animate()?.translationX(0f)?.alpha(1f)?.setDuration(160L)?.start()
+                recycleVelocity()
                 isHorizontalSwiping = false
+                settleBack(content)
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun settleBack(content: View?) {
+        content ?: return
+        content.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(230L)
+            .setInterpolator(android.view.animation.OvershootInterpolator(0.9f))
+            .withEndAction { content.setLayerType(View.LAYER_TYPE_NONE, null) }
+            .start()
+    }
+
+    /** Finishes the swipe in the finger's direction (speed-matched), then shows the next page. */
+    private fun slideOutThen(content: View?, slideDir: Int, velocityX: Float, then: () -> Unit) {
+        if (content == null) {
+            then()
+            return
+        }
+        isPageAnimating = true
+        val w = width.coerceAtLeast(1).toFloat()
+        val target = slideDir * w * 0.55f
+        val remaining = abs(target - content.translationX)
+        val speed = maxOf(abs(velocityX), 2400f * density)
+        val duration = ((remaining / speed) * 1000f).toLong().coerceIn(60L, 150L)
+        content.animate()
+            .translationX(target)
+            .alpha(0.15f)
+            .setDuration(duration)
+            .setInterpolator(android.view.animation.AccelerateInterpolator(1.2f))
+            .withEndAction {
+                content.setLayerType(View.LAYER_TYPE_NONE, null)
+                isPageAnimating = false
+                if (isAttachedToWindow) runCatching(then)
+            }
+            .start()
+        // Safety: never stay locked if the animation is interrupted
+        postDelayed({ isPageAnimating = false }, duration + 400L)
+    }
+
+    /** Slides a freshly shown page in from the swipe side (hardware layer for 60fps). */
+    private fun slideInPage(view: View, animateFromDir: Int) {
+        if (animateFromDir == 0) return
+        val w = (width.takeIf { it > 0 } ?: (320 * density).toInt()).toFloat()
+        view.translationX = (if (animateFromDir < 0) 1f else -1f) * w * 0.42f
+        view.alpha = 0.35f
+        view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        view.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(240L)
+            .setInterpolator(DecelerateInterpolator(2.2f))
+            .withEndAction { view.setLayerType(View.LAYER_TYPE_NONE, null) }
+            .start()
     }
 
     private fun makePillStateBg(normal: Int, pressed: Int, radiusDp: Float = 28f): StateListDrawable {
@@ -531,17 +644,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             })
         }
         swipeContentView = grid
-        if (animateFromDir != 0) {
-            val startOffset = (if (animateFromDir < 0) 1f else -1f) * (width.takeIf { it > 0 } ?: (320 * density).toInt()) * 0.38f
-            grid.translationX = startOffset
-            grid.alpha = 0.25f
-            grid.animate()
-                .translationX(0f)
-                .alpha(1f)
-                .setDuration(220L)
-                .setInterpolator(DecelerateInterpolator(2f))
-                .start()
-        }
+        slideInPage(grid, animateFromDir)
         root.addView(grid)
 
         // Bottom Footer: Centered 3 Pagination Dots (active dot expands into pill!) + Outlined Pill Edit button
@@ -624,6 +727,22 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
             setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
         }
+        tabBar.addView(TextView(context).apply {
+            text = "🔍"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (32 * density).toInt()).apply {
+                marginEnd = (6 * density).toInt()
+            }
+            background = GradientDrawable().apply {
+                setColor(palette.functionalKeyBg)
+                cornerRadius = 16f * density
+                setStroke((1f * density).toInt().coerceAtLeast(1), palette.actionKeyBg)
+            }
+            contentDescription = "Search emoji"
+            setOnClickListener { listener?.onOpenEmojiSearch() }
+        })
         emojiCategories.forEachIndexed { idx, (tabIcon, _) ->
             val active = idx == selectedEmojiCategory
             val tab = TextView(context).apply {
@@ -653,15 +772,62 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             tabBar.addView(tab)
         }
         tabScroll.addView(tabBar)
+        val keepX = lastEmojiTabScrollX
         tabScroll.post {
-            val activeTabView = tabBar.getChildAt(selectedEmojiCategory)
+            tabScroll.scrollTo(keepX, 0) // no jump back to the first tab
+            val activeTabView = tabBar.getChildAt(selectedEmojiCategory + 1) // +1: search pill
             if (activeTabView != null) {
                 val targetX = (activeTabView.left - (tabScroll.width - activeTabView.width) / 2).coerceAtLeast(0)
                 tabScroll.smoothScrollTo(targetX, 0)
+                lastEmojiTabScrollX = targetX
             }
         }
         root.addView(tabScroll)
 
+        val cacheKey = "${palette.id}:${palette.keyText}:${palette.keyPressedBg}:${palette.hintText}"
+        if (cacheKey != emojiCacheKey) {
+            emojiPageCache.clear()
+            emojiCacheKey = cacheKey
+        }
+        val category = selectedEmojiCategory
+        val scroll: View = if (category == 0) {
+            buildEmojiPage(0) // "Recent" changes all the time → never cached
+        } else {
+            emojiPageCache.getOrPut(category) { buildEmojiPage(category) }
+        }
+        (scroll.parent as? ViewGroup)?.removeView(scroll)
+        scroll.animate().cancel()
+        scroll.translationX = 0f
+        scroll.alpha = 1f
+        scroll.setLayerType(View.LAYER_TYPE_NONE, null)
+        (scroll as? ScrollView)?.scrollTo(0, 0)
+        swipeContentView = scroll
+        slideInPage(scroll, animateFromDir)
+        prefetchEmojiNeighbours(category)
+        root.addView(scroll)
+        root.addView(buildMediaBottomBar(ToolPanelType.EMOJI))
+        addView(root)
+    }
+
+    // Built emoji pages are kept, so swiping back and forth never rebuilds hundreds of views.
+    private val emojiPageCache = HashMap<Int, View>()
+    private var emojiCacheKey = ""
+
+    private fun prefetchEmojiNeighbours(category: Int) {
+        val targets = listOf(category + 1, category - 1).filter { it in 1..emojiCategories.lastIndex && it !in emojiPageCache }
+        if (targets.isEmpty()) return
+        val keyAtSchedule = emojiCacheKey
+        Looper.myQueue().addIdleHandler {
+            if (isShowingEmoji && keyAtSchedule == emojiCacheKey) {
+                targets.forEach { c ->
+                    if (c !in emojiPageCache) runCatching { emojiPageCache[c] = buildEmojiPage(c) }
+                }
+            }
+            false
+        }
+    }
+
+    private fun buildEmojiPage(category: Int): View {
         // iOS-style category header + spacious vivid 3D living emoji grid
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
@@ -670,11 +836,11 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             orientation = LinearLayout.VERTICAL
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         }
-        val catTitle = emojiCategoryTitles.getOrElse(selectedEmojiCategory) { "EMOJI" }
-        val items = if (selectedEmojiCategory == 0) {
+        val catTitle = emojiCategoryTitles.getOrElse(category) { "EMOJI" }
+        val items = if (category == 0) {
             loadRecentEmojis()
         } else {
-            emojiCategories[selectedEmojiCategory].second
+            emojiCategories[category].second
         }
         scrollBody.addView(TextView(context).apply {
             text = "$catTitle  (${items.size})"
@@ -685,7 +851,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
             setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (2 * density).toInt())
         })
 
-        val isKaomoji = selectedEmojiCategory == emojiCategories.lastIndex
+        val isKaomoji = category == emojiCategories.lastIndex
         val cols = if (isKaomoji) 3 else 7
         val grid = GridLayout(context).apply {
             columnCount = cols
@@ -733,21 +899,7 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         }
         scrollBody.addView(grid)
         scroll.addView(scrollBody)
-        swipeContentView = scroll
-        if (animateFromDir != 0) {
-            val startOffset = (if (animateFromDir < 0) 1f else -1f) * (width.takeIf { it > 0 } ?: (320 * density).toInt()) * 0.36f
-            scroll.translationX = startOffset
-            scroll.alpha = 0.25f
-            scroll.animate()
-                .translationX(0f)
-                .alpha(1f)
-                .setDuration(210L)
-                .setInterpolator(DecelerateInterpolator(2f))
-                .start()
-        }
-        root.addView(scroll)
-        root.addView(buildMediaBottomBar(ToolPanelType.EMOJI))
-        addView(root)
+        return scroll
     }
 
     private fun buildMediaBottomBar(activeMedia: ToolPanelType): LinearLayout {
@@ -797,62 +949,152 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         return bar
     }
 
+    private var selectedStickerCategory = 0
+    private val myStickerLabel = "আমার"
+
     fun showStickers(newPalette: NoxThemePalette) {
         palette = newPalette
         isShowingMenu = false
         isShowingEmoji = false
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
+        val dp = { v: Float -> (v * density).toInt() }
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         }
 
+        // Category chips
+        val catScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44f))
+        }
+        val catRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8f), dp(6f), dp(8f), dp(4f))
+        }
+        val myStickers = com.nox.keyboard.engine.MyStickerStore.list(context)
+        val cats = (if (myStickers.isNotEmpty()) listOf(myStickerLabel) else emptyList()) + BanglaStickerEngine.categories
+        if (selectedStickerCategory !in cats.indices) selectedStickerCategory = 0
+        cats.forEachIndexed { idx, cat ->
+            val selected = idx == selectedStickerCategory
+            catRow.addView(TextView(context).apply {
+                text = cat
+                gravity = Gravity.CENTER
+                setTextColor(if (selected) palette.actionKeyText else palette.keyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(14f), 0, dp(14f), 0)
+                background = makePillStateBg(
+                    if (selected) palette.actionKeyBg else palette.functionalKeyBg,
+                    palette.keyPressedBg,
+                    16f
+                )
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(32f)).apply {
+                    marginEnd = dp(6f)
+                }
+                setOnClickListener {
+                    selectedStickerCategory = idx
+                    showStickers(palette)
+                }
+            })
+        }
+        catScroll.addView(catRow)
+        root.addView(catScroll)
+
+        // Sticker grid (4 per row) with real rendered sticker previews
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+            isVerticalScrollBarEnabled = false
         }
-        val grid = GridLayout(context).apply {
-            columnCount = 2
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6f), dp(2f), dp(6f), dp(6f))
         }
-
-        BanglaStickerEngine.stickers.forEach { item ->
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding((10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(item.startColor, item.endColor)
-                ).apply {
-                    cornerRadius = 20f * density
-                    setStroke((1.2f * density).toInt(), 0x55FFFFFF)
+        val previewPx = dp(84f).coerceIn(128, 256)
+        val selectedName = cats[selectedStickerCategory]
+        if (selectedName == myStickerLabel) {
+            myStickers.chunked(4).forEach { chunk ->
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                 }
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = LayoutParams.WRAP_CONTENT
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins((5 * density).toInt(), (5 * density).toInt(), (5 * density).toInt(), (5 * density).toInt())
+                chunk.forEach { file ->
+                    val cell = FrameLayout(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, dp(82f), 1f).apply {
+                            setMargins(dp(3f), dp(3f), dp(3f), dp(3f))
+                        }
+                        background = makePillStateBg(palette.keyBg, palette.keyPressedBg, 18f)
+                        setOnClickListener { listener?.onSendMySticker(file.absolutePath) }
+                    }
+                    val img = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+                        layoutParams = FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+                    }
+                    panelScope.launch(Dispatchers.IO) {
+                        val bmp = runCatching<android.graphics.Bitmap?> {
+                            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = 2 })
+                        }.getOrNull()
+                        if (bmp != null) img.post { runCatching { img.setImageBitmap(bmp) } }
+                    }
+                    cell.addView(img)
+                    row.addView(cell)
                 }
-                setOnClickListener { listener?.onSendBanglaSticker(item) }
+                repeat(4 - chunk.size) {
+                    row.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, dp(82f), 1f).apply {
+                            setMargins(dp(3f), dp(3f), dp(3f), dp(3f))
+                        }
+                    })
+                }
+                container.addView(row)
             }
-            card.addView(TextView(context).apply {
-                text = item.emoji
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            })
-            card.addView(TextView(context).apply {
-                text = item.titleBn
-                gravity = Gravity.CENTER
-                setTextColor(0xFFFFFFFF.toInt())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                typeface = Typeface.DEFAULT_BOLD
-            })
-            grid.addView(card)
         }
-        scroll.addView(grid)
+        val items = if (selectedName == myStickerLabel) emptyList() else BanglaStickerEngine.stickersFor(selectedName)
+        items.chunked(4).forEach { chunk ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            }
+            chunk.forEach { item ->
+                val cell = FrameLayout(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(82f), 1f).apply {
+                        setMargins(dp(3f), dp(3f), dp(3f), dp(3f))
+                    }
+                    background = makePillStateBg(palette.keyBg, palette.keyPressedBg, 18f)
+                    setOnClickListener { listener?.onSendBanglaSticker(item) }
+                }
+                val img = ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(4f), dp(4f), dp(4f), dp(6f))
+                    layoutParams = FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+                    contentDescription = item.titleBn
+                }
+                val cached = BanglaStickerEngine.cachedPreview(item, previewPx)
+                if (cached != null) {
+                    img.setImageBitmap(cached)
+                } else {
+                    panelScope.launch(Dispatchers.Default) {
+                        val bmp = runCatching { BanglaStickerEngine.preview(item, previewPx) }.getOrNull()
+                        if (bmp != null) img.post { runCatching { img.setImageBitmap(bmp) } }
+                    }
+                }
+                cell.addView(img)
+                row.addView(cell)
+            }
+            repeat(4 - chunk.size) {
+                row.addView(View(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(82f), 1f).apply {
+                        setMargins(dp(3f), dp(3f), dp(3f), dp(3f))
+                    }
+                })
+            }
+            container.addView(row)
+        }
+        scroll.addView(container)
         root.addView(scroll)
         root.addView(buildMediaBottomBar(ToolPanelType.STICKER))
         addView(root)
@@ -1146,173 +1388,264 @@ class ToolsPanelHost(context: Context) : FrameLayout(context) {
         isShowingEmoji = false
         setBackgroundColor(palette.keyboardBg)
         removeAllViews()
+        try {
+            addView(buildClipboardPanel(items, enabled))
+        } catch (t: Throwable) {
+            com.nox.keyboard.diag.NoxCrashReporter.recordNonFatal("Clipboard panel", t)
+            removeAllViews()
+            addView(TextView(context).apply {
+                text = "Clipboard is busy — tap the clipboard icon again"
+                gravity = Gravity.CENTER
+                setTextColor(palette.hintText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            })
+        }
+    }
 
+    private fun relativeTime(ms: Long): String {
+        val diff = (System.currentTimeMillis() - ms).coerceAtLeast(0L)
+        val min = diff / 60_000L
+        return when {
+            min < 1 -> "now"
+            min < 60 -> "${min}m"
+            min < 24 * 60 -> "${min / 60}h"
+            else -> "${min / (24 * 60)}d"
+        }
+    }
+
+    private fun headerChip(label: String, filled: Boolean, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextColor(if (filled) palette.actionKeyText else palette.keyText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+            background = makePillStateBg(
+                if (filled) palette.actionKeyBg else palette.functionalKeyBg,
+                palette.keyPressedBg,
+                15f
+            )
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (30 * density).toInt()).apply {
+                marginStart = (6 * density).toInt()
+            }
+            setOnClickListener { onClick() }
+        }
+
+    /** Decodes a small thumbnail safely (bounds first) so huge images never OOM or crash the IME. */
+    private fun loadThumbInto(thumb: ImageView, uriStr: String) {
+        val target = (160 * density).toInt().coerceAtLeast(96)
+        panelScope.launch(Dispatchers.IO) {
+            val bmp: android.graphics.Bitmap? = runCatching<android.graphics.Bitmap?> {
+                val uri = Uri.parse(uriStr)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) {
+                    sample *= 2
+                }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                }
+            }.getOrNull()
+            if (bmp != null) {
+                thumb.post { runCatching { thumb.setImageBitmap(bmp) } }
+            }
+        }
+    }
+
+    private fun buildClipboardPanel(items: List<ClipboardItem>, enabled: Boolean): View {
+        val dp = { v: Float -> (v * density).toInt() }
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
         }
 
+        // ---------- Header: title + count badge + Sync / Clear chips ----------
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (34 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40f))
+            setPadding(dp(4f), 0, dp(2f), 0)
         }
         header.addView(TextView(context).apply {
-            text = if (enabled) "Clipboard (${items.size})" else "Clipboard Disabled"
+            text = if (enabled) "Clipboard" else "Clipboard off"
             setTextColor(palette.keyText)
             typeface = Typeface.DEFAULT_BOLD
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
         })
-        if (enabled) {
+        if (enabled && items.isNotEmpty()) {
             header.addView(TextView(context).apply {
-                text = "↻ Sync"
-                setTextColor(palette.actionKeyBg)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                text = items.size.toString()
+                gravity = Gravity.CENTER
+                setTextColor(palette.actionKeyText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
-                setOnClickListener { listener?.onRefreshClipboard() }
+                minWidth = dp(22f)
+                setPadding(dp(6f), 0, dp(6f), 0)
+                background = GradientDrawable().apply {
+                    setColor(palette.actionKeyBg)
+                    cornerRadius = 11f * density
+                }
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(20f)).apply {
+                    marginStart = dp(8f)
+                }
             })
         }
-        if (items.isNotEmpty()) {
-            header.addView(TextView(context).apply {
-                text = "Clear"
-                setTextColor(palette.hintText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding((8 * density).toInt(), 0, (4 * density).toInt(), 0)
-                setOnClickListener { listener?.onClearClipboard() }
-            })
+        header.addView(View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        })
+        if (enabled) {
+            header.addView(headerChip("↻ Sync", filled = true) { listener?.onRefreshClipboard() })
+        }
+        if (items.any { !it.pinned }) {
+            header.addView(headerChip("Clear", filled = false) { listener?.onClearClipboard() })
         }
         root.addView(header)
 
         if (!enabled || items.isEmpty()) {
-            root.addView(TextView(context).apply {
-                text = if (!enabled) {
-                    "Enable Clipboard History in Settings."
-                } else {
-                    "Copy any text, link, code or screenshot to see it here.\nTap ↻ Sync above to refresh system clipboard."
-                }
-                gravity = Gravity.CENTER
-                setTextColor(palette.hintText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
-            })
-        } else {
-            val scroll = ScrollView(context).apply {
-                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
-            }
-            // Gboard-style 2-column clipboard rows (LinearLayout rows avoid GridLayout width=0 bugs)
-            val container = LinearLayout(context).apply {
+            root.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            }
-            items.chunked(2).forEach { pair ->
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-                }
-                pair.forEach { clip ->
-                    val typeBadge = when (clip.clipType) {
-                        ClipItemType.URL -> "🔗 Link"
-                        ClipItemType.CODE -> "🔢 Code"
-                        ClipItemType.IMAGE -> "🖼️ Screenshot"
-                        ClipItemType.TEXT -> "📋 Text"
-                    }
-                    val card = LinearLayout(context).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding((11 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
-                        background = makePillStateBg(palette.keyBg, palette.keyPressedBg, 18f)
-                        layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                            setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
-                        }
-                        setOnClickListener {
-                            if (clip.clipType == ClipItemType.IMAGE && clip.imageUri.isNotBlank()) {
-                                listener?.onInsertImageUri(clip.imageUri)
-                            } else {
-                                listener?.onInsertText(clip.text)
-                            }
-                        }
-                    }
-                    card.addView(TextView(context).apply {
-                        text = typeBadge
-                        setTextColor(palette.actionKeyBg)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                        typeface = Typeface.DEFAULT_BOLD
-                        setPadding(0, 0, 0, (2 * density).toInt())
-                    })
-                    if (clip.clipType == ClipItemType.IMAGE && clip.imageUri.isNotBlank()) {
-                        val thumb = ImageView(context).apply {
-                            scaleType = ImageView.ScaleType.CENTER_CROP
-                            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (64 * density).toInt()).apply {
-                                topMargin = (2 * density).toInt()
-                                bottomMargin = (2 * density).toInt()
-                            }
-                            background = GradientDrawable().apply {
-                                setColor(palette.functionalKeyBg)
-                                cornerRadius = 10f * density
-                            }
-                            clipToOutline = true
-                        }
-                        val uriStr = clip.imageUri
-                        panelScope.launch(Dispatchers.IO) {
-                            val bmp = runCatching {
-                                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
-                                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 4 })
-                                }
-                            }.getOrNull()
-                            if (bmp != null) {
-                                thumb.post { thumb.setImageBitmap(bmp) }
-                            }
-                        }
-                        card.addView(thumb)
-                    } else {
-                        card.addView(TextView(context).apply {
-                            text = clip.text
-                            maxLines = 3
-                            ellipsize = TextUtils.TruncateAt.END
-                            setTextColor(palette.keyText)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-                        })
-                    }
-                    val actionRow = LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.END
-                        setPadding(0, (6 * density).toInt(), 0, 0)
-                    }
-                    actionRow.addView(TextView(context).apply {
-                        text = if (clip.pinned) "📌 Pinned" else "Pin"
-                        setTextColor(if (clip.pinned) palette.actionKeyBg else palette.hintText)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        typeface = Typeface.DEFAULT_BOLD
-                        setPadding((6 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
-                        setOnClickListener { listener?.onToggleClipboardPin(clip.id) }
-                    })
-                    actionRow.addView(TextView(context).apply {
-                        text = "✕"
-                        setTextColor(palette.hintText)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        setPadding((6 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
-                        setOnClickListener { listener?.onDeleteClipboardItem(clip.id) }
-                    })
-                    card.addView(actionRow)
-                    row.addView(card)
-                }
-                if (pair.size == 1) {
-                    row.addView(View(context).apply {
-                        layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                            setMargins((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
-                        }
-                    })
-                }
-                container.addView(row)
-            }
-            scroll.addView(container)
-            root.addView(scroll)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+                addView(TextView(context).apply {
+                    text = "📋"
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+                })
+                addView(TextView(context).apply {
+                    text = if (!enabled) "Turn on Clipboard History in Nox Settings" else "Nothing copied yet"
+                    gravity = Gravity.CENTER
+                    setTextColor(palette.keyText)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setPadding(0, dp(6f), 0, dp(2f))
+                })
+                addView(TextView(context).apply {
+                    text = if (!enabled) "" else "Copy any text, link or code — it appears here\nand as a 1-tap paste chip in the suggestion bar."
+                    gravity = Gravity.CENTER
+                    setTextColor(palette.hintText)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                })
+            })
+            return root
         }
-        addView(root)
+
+        val scroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+            isVerticalScrollBarEnabled = false
+        }
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        }
+
+        items.chunked(2).forEach { pair ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            }
+            pair.forEach { clip ->
+                val isImage = clip.clipType == ClipItemType.IMAGE && clip.imageUri.isNotBlank()
+                val typeBadge = when (clip.clipType) {
+                    ClipItemType.URL -> "🔗 LINK"
+                    ClipItemType.CODE -> "🔢 CODE"
+                    ClipItemType.IMAGE -> "🖼️ IMAGE"
+                    ClipItemType.TEXT -> "TEXT"
+                }
+                val card = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(11f), dp(8f), dp(8f), dp(6f))
+                    background = makePillStateBg(palette.keyBg, palette.keyPressedBg, 16f)
+                    layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(dp(4f), dp(4f), dp(4f), dp(4f))
+                    }
+                    setOnClickListener {
+                        if (isImage) listener?.onInsertImageUri(clip.imageUri) else listener?.onInsertText(clip.text)
+                    }
+                }
+
+                // Top line: type badge • time • pin
+                val top = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                top.addView(TextView(context).apply {
+                    text = typeBadge
+                    setTextColor(palette.actionKeyBg)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    letterSpacing = 0.06f
+                })
+                top.addView(TextView(context).apply {
+                    text = "  •  ${relativeTime(clip.createdAt)}"
+                    setTextColor(palette.hintText)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                })
+                top.addView(TextView(context).apply {
+                    text = if (clip.pinned) "📌" else "☆"
+                    setTextColor(if (clip.pinned) palette.actionKeyBg else palette.hintText)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setPadding(dp(6f), 0, dp(4f), 0)
+                    setOnClickListener { listener?.onToggleClipboardPin(clip.id) }
+                })
+                card.addView(top)
+
+                if (isImage) {
+                    val thumb = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(64f)).apply {
+                            topMargin = dp(5f)
+                            bottomMargin = dp(2f)
+                        }
+                        background = GradientDrawable().apply {
+                            setColor(palette.functionalKeyBg)
+                            cornerRadius = 10f * density
+                        }
+                        clipToOutline = true
+                    }
+                    loadThumbInto(thumb, clip.imageUri)
+                    card.addView(thumb)
+                } else {
+                    card.addView(TextView(context).apply {
+                        // Only the first part is drawn — keeps layout fast for huge clips
+                        text = clip.text.take(400)
+                        maxLines = 3
+                        ellipsize = TextUtils.TruncateAt.END
+                        setTextColor(palette.keyText)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setPadding(0, dp(4f), 0, dp(2f))
+                        layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    })
+                }
+
+                card.addView(TextView(context).apply {
+                    text = "Delete"
+                    gravity = Gravity.END
+                    setTextColor(palette.hintText)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setPadding(dp(6f), dp(3f), dp(2f), dp(2f))
+                    layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    setOnClickListener { listener?.onDeleteClipboardItem(clip.id) }
+                })
+                row.addView(card)
+            }
+            if (pair.size == 1) {
+                row.addView(View(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(dp(4f), dp(4f), dp(4f), dp(4f))
+                    }
+                })
+            }
+            container.addView(row)
+        }
+        scroll.addView(container)
+        root.addView(scroll)
+        return root
     }
 
     fun showTextEdit(newPalette: NoxThemePalette) {

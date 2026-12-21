@@ -328,6 +328,16 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
 
         // 1. Background color, live 3D animated wave, or custom photo
         canvas.drawColor(palette.keyboardBg)
+        palette.bgGradient?.takeIf { it.size >= 2 }?.let { colors ->
+            val h = height.toFloat().coerceAtLeast(1f)
+            val w = width.toFloat().coerceAtLeast(1f)
+            val gKey = colors.hashCode() * 31 + height * 7 + width
+            if (gradientCacheKey != gKey) {
+                gradientCacheKey = gKey
+                gradientBgPaint.shader = LinearGradient(0f, 0f, w * 0.35f, h, colors.toIntArray(), null, Shader.TileMode.CLAMP)
+            }
+            canvas.drawRect(0f, 0f, w, h, gradientBgPaint)
+        }
         palette.animatedStyle?.let { style ->
             drawAnimated3dBackground(canvas, style)
         }
@@ -815,9 +825,38 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
                 drawLightningBackground(canvas, w, h)
                 return
             }
+            "stars" -> {
+                drawStarfield(canvas, w, h)
+                return
+            }
+            "synthwave" -> {
+                drawSynthwave(canvas, w, h)
+                return
+            }
+            "borealis" -> {
+                drawBorealis(canvas, w, h)
+                return
+            }
+            "bubbles" -> {
+                drawFloatingParticles(canvas, w, h, kind = 0)
+                return
+            }
+            "snow" -> {
+                drawFloatingParticles(canvas, w, h, kind = 1)
+                return
+            }
+            "hearts" -> {
+                drawFloatingParticles(canvas, w, h, kind = 2)
+                return
+            }
+            "fireflies" -> {
+                drawFloatingParticles(canvas, w, h, kind = 3)
+                return
+            }
         }
 
         val (orb1, orb2) = when (style) {
+            "aurora" -> 0x6606B6D4 to 0x669333EA
             "crystal" -> 0x6606B6D4 to 0x663B82F6
             "gold" -> 0x66F59E0B to 0x55D97706
             "ruby" -> 0x66EC4899 to 0x66E11D48
@@ -825,7 +864,9 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             "cyber" -> 0x66D946EF to 0x666366F1
             "sunset" -> 0x66F59E0B to 0x66EC4899
             "emerald" -> 0x6610B981 to 0x6606B6D4
-            else -> 0x6606B6D4 to 0x669333EA
+            // Premium "orb" themes: glow colors come from the theme itself
+            else -> ((palette.actionKeyBg and 0x00FFFFFF) or 0x66000000) to
+                ((palette.dividerColor and 0x00FFFFFF) or 0x55000000)
         }
 
         animBgPaint.shader = RadialGradient(c1X, c1Y, w * 0.55f, intArrayOf(orb1, 0x00000000), null, Shader.TileMode.CLAMP)
@@ -1031,6 +1072,182 @@ class NoxCanvasKeyboardView @JvmOverloads constructor(
             spiderPaint.color = 0xFF38BDF8.toInt()
             canvas.drawCircle(sx - 1.1f * density, sy + bodyR * 0.95f, 0.9f * density, spiderPaint)
             canvas.drawCircle(sx + 1.1f * density, sy + bodyR * 0.95f, 0.9f * density, spiderPaint)
+        }
+    }
+
+    // ==================== PREMIUM ANIMATED BACKGROUNDS (v1.0.15) ====================
+    private val gradientBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var gradientCacheKey: Int = 0
+    private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val particleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val particlePath = android.graphics.Path()
+
+    // Deterministic pseudo-random particle field (generated once, loops seamlessly with animPhase)
+    private val particleCount = 46
+    private val pX = FloatArray(particleCount)
+    private val pY = FloatArray(particleCount)
+    private val pSize = FloatArray(particleCount)
+    private val pSpeed = IntArray(particleCount)
+    private val pPhase = FloatArray(particleCount)
+
+    init {
+        var seed = 0x2F6E2B1
+        fun rnd(): Float {
+            seed = seed xor (seed shl 13)
+            seed = seed xor (seed ushr 17)
+            seed = seed xor (seed shl 5)
+            return ((seed ushr 8) and 0xFFFF) / 65535f
+        }
+        for (i in 0 until particleCount) {
+            pX[i] = rnd()
+            pY[i] = rnd()
+            pSize[i] = 0.35f + rnd() * 0.65f
+            pSpeed[i] = 1 + (rnd() * 2.4f).toInt()
+            pPhase[i] = rnd() * 6.2831f
+        }
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
+
+    private fun drawSoftOrb(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+        animBgPaint.shader = RadialGradient(cx, cy, r.coerceAtLeast(1f), intArrayOf(color, 0x00000000), null, Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, r, animBgPaint)
+        animBgPaint.shader = null
+    }
+
+    /** Twinkling starfield + drifting nebula glow. */
+    private fun drawStarfield(canvas: Canvas, w: Float, h: Float) {
+        drawSoftOrb(canvas, w * (0.3f + 0.08f * cos(animPhase)), h * 0.35f, w * 0.55f, withAlpha(palette.actionKeyBg, 0x44))
+        drawSoftOrb(canvas, w * (0.78f + 0.06f * sin(animPhase)), h * 0.75f, w * 0.48f, withAlpha(palette.dividerColor, 0x3A))
+        for (i in 0 until particleCount) {
+            val tw = 0.5f + 0.5f * sin(animPhase * pSpeed[i] + pPhase[i])
+            val r = (0.6f + pSize[i] * 1.4f) * density * (0.7f + tw * 0.5f)
+            particlePaint.color = Color.argb((70 + tw * 185).toInt(), 255, 255, 255)
+            val x = pX[i] * w
+            val y = pY[i] * h
+            canvas.drawCircle(x, y, r, particlePaint)
+            if (pSize[i] > 0.88f) {
+                // little 4-point sparkle on the brightest stars
+                particleStroke.strokeWidth = 0.8f * density
+                particleStroke.color = Color.argb((tw * 150).toInt(), 255, 255, 255)
+                val l = r * 3.2f
+                canvas.drawLine(x - l, y, x + l, y, particleStroke)
+                canvas.drawLine(x, y - l, x, y + l, particleStroke)
+            }
+        }
+    }
+
+    /** Retro neon sun + scrolling perspective grid. */
+    private fun drawSynthwave(canvas: Canvas, w: Float, h: Float) {
+        val horizon = h * 0.42f
+        val sunR = h * 0.30f
+        val sunCx = w * 0.5f
+        animBgPaint.shader = LinearGradient(
+            0f, horizon - sunR, 0f, horizon,
+            intArrayOf(withAlpha(0xFFFDE047.toInt(), 0x99), withAlpha(palette.actionKeyBg, 0x99)),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.save()
+        canvas.clipRect(0f, 0f, w, horizon)
+        canvas.drawCircle(sunCx, horizon, sunR, animBgPaint)
+        canvas.restore()
+        animBgPaint.shader = null
+        // sun stripes
+        particlePaint.color = palette.keyboardBg
+        for (k in 0 until 4) {
+            val y = horizon - sunR * (0.12f + k * 0.16f)
+            canvas.drawRect(sunCx - sunR, y, sunCx + sunR, y + (1.2f + k * 0.9f) * density, particlePaint)
+        }
+        drawSoftOrb(canvas, sunCx, horizon, w * 0.6f, withAlpha(palette.actionKeyBg, 0x33))
+        // grid
+        particleStroke.strokeWidth = 1f * density
+        particleStroke.color = withAlpha(palette.dividerColor, 0x88)
+        canvas.drawLine(0f, horizon, w, horizon, particleStroke)
+        val scroll = (animPhase / 6.2831f)
+        for (k in 0 until 9) {
+            val f = ((k + scroll) / 9f)
+            val y = horizon + (h - horizon) * f * f
+            particleStroke.color = withAlpha(palette.dividerColor, (40 + 120 * f).toInt())
+            canvas.drawLine(0f, y, w, y, particleStroke)
+        }
+        particleStroke.color = withAlpha(palette.dividerColor, 0x66)
+        for (k in -8..8) {
+            val xb = sunCx + k * w * 0.16f
+            canvas.drawLine(sunCx + k * w * 0.02f, horizon, xb, h, particleStroke)
+        }
+    }
+
+    /** Flowing northern-lights ribbons. */
+    private fun drawBorealis(canvas: Canvas, w: Float, h: Float) {
+        val colors = intArrayOf(palette.actionKeyBg, palette.dividerColor, palette.hintText)
+        for (band in 0 until 3) {
+            particlePath.reset()
+            val baseY = h * (0.22f + band * 0.2f)
+            val amp = h * (0.08f + band * 0.025f)
+            val steps = 24
+            for (i in 0..steps) {
+                val x = w * i / steps
+                val y = baseY + sin(i * 0.45f + animPhase * (1 + band) + band * 1.7f) * amp
+                if (i == 0) particlePath.moveTo(x, y) else particlePath.lineTo(x, y)
+            }
+            particleStroke.strokeWidth = (26f - band * 6f) * density
+            particleStroke.shader = LinearGradient(
+                0f, baseY - amp, 0f, baseY + amp,
+                intArrayOf(withAlpha(colors[band], 0x00), withAlpha(colors[band], 0x55), withAlpha(colors[band], 0x00)),
+                null, Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(particlePath, particleStroke)
+            particleStroke.shader = null
+        }
+    }
+
+    /** kind: 0 = bubbles (rise), 1 = snow (fall), 2 = hearts (rise), 3 = fireflies (drift + glow). */
+    private fun drawFloatingParticles(canvas: Canvas, w: Float, h: Float, kind: Int) {
+        drawSoftOrb(canvas, w * 0.25f, h * 0.3f, w * 0.5f, withAlpha(palette.actionKeyBg, 0x2E))
+        drawSoftOrb(canvas, w * 0.8f, h * 0.8f, w * 0.45f, withAlpha(palette.dividerColor, 0x2A))
+        val cycle = animPhase / 6.2831f
+        val count = if (kind == 3) 22 else particleCount - 10
+        for (i in 0 until count) {
+            val travel = (pY[i] + cycle * pSpeed[i]) % 1f
+            val sway = sin(animPhase * pSpeed[i] + pPhase[i]) * 10f * density
+            val x = pX[i] * w + sway
+            val r = (2f + pSize[i] * 5f) * density
+            when (kind) {
+                0 -> {
+                    val y = h + r - travel * (h + 2 * r)
+                    particleStroke.strokeWidth = 1.1f * density
+                    particleStroke.color = withAlpha(Color.WHITE, 0x77)
+                    canvas.drawCircle(x, y, r, particleStroke)
+                    particlePaint.color = withAlpha(Color.WHITE, 0x99)
+                    canvas.drawCircle(x - r * 0.35f, y - r * 0.35f, r * 0.22f, particlePaint)
+                }
+                1 -> {
+                    val y = -r + travel * (h + 2 * r)
+                    particlePaint.color = withAlpha(Color.WHITE, (120 + pSize[i] * 120).toInt())
+                    canvas.drawCircle(x, y, r * 0.45f, particlePaint)
+                }
+                2 -> {
+                    val y = h + r - travel * (h + 2 * r)
+                    val a = (220 * (1f - travel)).toInt()
+                    particlePaint.color = withAlpha(palette.actionKeyBg, a)
+                    val s = r * 0.9f
+                    particlePath.reset()
+                    particlePath.moveTo(x, y + s)
+                    particlePath.cubicTo(x - s * 2f, y - s * 0.4f, x - s * 0.6f, y - s * 1.6f, x, y - s * 0.5f)
+                    particlePath.cubicTo(x + s * 0.6f, y - s * 1.6f, x + s * 2f, y - s * 0.4f, x, y + s)
+                    canvas.drawPath(particlePath, particlePaint)
+                }
+                else -> {
+                    val y = pY[i] * h + cos(animPhase * pSpeed[i] + pPhase[i]) * 12f * density
+                    val glow = 0.5f + 0.5f * sin(animPhase * 2 * pSpeed[i] + pPhase[i])
+                    drawSoftOrb(canvas, x, y, r * 2.6f, withAlpha(palette.actionKeyBg, (glow * 140).toInt()))
+                    particlePaint.color = withAlpha(0xFFFEF9C3.toInt(), (80 + glow * 175).toInt())
+                    canvas.drawCircle(x, y, r * 0.35f, particlePaint)
+                }
+            }
         }
     }
 

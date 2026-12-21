@@ -91,6 +91,18 @@ class SuggestionEngine(private val userStore: UserDictionaryStore?) {
             }
         }
 
+        // 2b. Bangla spelling fix: put the correct spelling first (one tap fixes a common mistake)
+        if (layoutId.isBengali && results.isNotEmpty()) {
+            val fixed = results.take(3).firstNotNullOfOrNull { BanglaSpellFixer.fix(it) }
+            if (fixed != null) {
+                val reordered = LinkedHashSet<String>()
+                reordered.add(fixed)
+                reordered.addAll(results)
+                results.clear()
+                results.addAll(reordered)
+            }
+        }
+
         // 3. Auto-Emoji suggestion matching current word (English or Bengali)
         val primaryCand = results.firstOrNull() ?: composingRaw
         val emojiHint = findEmojiForWord(composingRaw) ?: findEmojiForWord(primaryCand)

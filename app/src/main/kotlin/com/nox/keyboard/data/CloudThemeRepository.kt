@@ -40,10 +40,8 @@ object CloudThemeRepository {
     private const val KEY_PRO_EXPIRES_AT = "pro_expires_at"
 
     private fun baseUrl(): String {
-        return runCatching {
-            val field = BuildConfig::class.java.getField("CLOUD_API_URL")
-            (field.get(null) as? String)?.trimEnd('/').orEmpty()
-        }.getOrDefault("")
+        // Read the constant directly (reflection breaks after R8 minification in release builds)
+        return BuildConfig.CLOUD_API_URL.trim().trimEnd('/')
     }
 
     fun isConfigured(): Boolean = baseUrl().startsWith("https://")

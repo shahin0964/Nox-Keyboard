@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Keyboard
@@ -89,7 +90,7 @@ fun SettingsHomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF3F6FF))
+            .background(NoxPalette.PageBrush)
     ) {
         // Scrollable content
         Column(
@@ -102,16 +103,12 @@ fun SettingsHomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                    .background(NoxPalette.HeaderGradient)
                     .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color(0xFF0A1445),
-                                Color(0xFF1D35B8),
-                                Color(0xFF4C1D95),
-                                Color(0xFF0E1B4D)
-                            ),
-                            start = Offset(0f, 0f),
-                            end = Offset(900f, 900f)
+                        Brush.radialGradient(
+                            listOf(Color(0x668B5CF6), Color.Transparent),
+                            center = Offset(1000f, 80f),
+                            radius = 900f
                         )
                     )
                     .statusBarsPadding()
@@ -164,9 +161,9 @@ fun SettingsHomeScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(Color(0xFF231D15))
-                                .border(1.2.dp, Color(0xFFFACC15), RoundedCornerShape(20.dp))
-                                .clickable { showProDialog = true }
+                                .background(Brush.horizontalGradient(listOf(Color(0x33F5C451), Color(0x11F5C451))))
+                                .border(1.dp, NoxPalette.Gold.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+                                .noxPressable(onClick = { showProDialog = true }, pressedScale = 0.93f)
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -193,7 +190,8 @@ fun SettingsHomeScreen(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.16f))
-                                .clickable { onNavigate(AppScreen.SETTINGS) },
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                .noxPressable(onClick = { onNavigate(AppScreen.SETTINGS) }, pressedScale = 0.9f),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -274,13 +272,13 @@ fun SettingsHomeScreen(
                                                 listOf(Color(0xFF06B6D4), Color(0xFF6366F1), Color(0xFFA855F7))
                                             )
                                         )
-                                        .clickable {
+                                        .noxPressable(onClick = {
                                             when {
                                                 !imeEnabled -> onOpenEnableSettings()
                                                 !imeSelected -> onOpenPicker()
                                                 else -> showTestDialog = true
                                             }
-                                        }
+                                        }, pressedScale = 0.94f)
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -332,13 +330,13 @@ fun SettingsHomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.GridView,
                         contentDescription = null,
-                        tint = Color(0xFF283556),
+                        tint = NoxPalette.AccentIndigo,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "Main Features",
-                        color = Color(0xFF111827),
+                        color = NoxPalette.TextDark,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
@@ -352,14 +350,14 @@ fun SettingsHomeScreen(
                     ) {
                         Text(
                             text = "See All",
-                            color = Color(0xFF1E293B),
+                            color = NoxPalette.AccentCyan,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = null,
-                            tint = Color(0xFF1E293B),
+                            tint = NoxPalette.AccentCyan,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -374,7 +372,7 @@ fun SettingsHomeScreen(
                         modifier = Modifier.weight(1f),
                         title = "Themes",
                         subtitle = "Beautiful themes\nfor every mood",
-                        gradientColors = listOf(Color(0xFFF6E3FF), Color(0xFFEAD0FF)),
+                        gradientColors = NoxPalette.Lavender,
                         badgeColor = Color(0xFFDAB6FC),
                         iconTint = Color(0xFF9333EA),
                         icon = Icons.Rounded.Palette,
@@ -384,7 +382,7 @@ fun SettingsHomeScreen(
                         modifier = Modifier.weight(1f),
                         title = "Customize",
                         subtitle = "Personalize your\nkeyboard",
-                        gradientColors = listOf(Color(0xFFDFF1FF), Color(0xFFC9E5FF)),
+                        gradientColors = NoxPalette.Sky,
                         badgeColor = Color(0xFFB3DBFF),
                         iconTint = Color(0xFF2563EB),
                         icon = Icons.Rounded.AutoFixHigh,
@@ -400,7 +398,7 @@ fun SettingsHomeScreen(
                         modifier = Modifier.weight(1f),
                         title = "Fonts",
                         subtitle = "Choose stylish\nfonts",
-                        gradientColors = listOf(Color(0xFFDCF9EA), Color(0xFFC5F3DC)),
+                        gradientColors = NoxPalette.Mint,
                         badgeColor = Color(0xFFA7ECCB),
                         iconTint = Color(0xFF15803D),
                         badgeText = "Aa",
@@ -410,11 +408,37 @@ fun SettingsHomeScreen(
                         modifier = Modifier.weight(1f),
                         title = "Sound & Vibration",
                         subtitle = "Feel the touch",
-                        gradientColors = listOf(Color(0xFFFFEDE0), Color(0xFFFFDFC7)),
+                        gradientColors = NoxPalette.Peach,
                         badgeColor = Color(0xFFFFD0B0),
                         iconTint = Color(0xFFEA580C),
                         icon = Icons.AutoMirrored.Rounded.VolumeUp,
                         onClick = { onNavigate(AppScreen.PREFERENCES) }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PastelFeatureCard(
+                        modifier = Modifier.weight(1f),
+                        title = "Sticker Maker",
+                        subtitle = "Photo → WhatsApp\nsticker",
+                        gradientColors = NoxPalette.Rose,
+                        badgeColor = Color(0xFFF9A8D4),
+                        iconTint = Color(0xFFBE185D),
+                        icon = Icons.Rounded.EmojiEmotions,
+                        onClick = { onNavigate(AppScreen.STICKER_MAKER) }
+                    )
+                    PastelFeatureCard(
+                        modifier = Modifier.weight(1f),
+                        title = "Bangla & Banglish",
+                        subtitle = "Avro, spelling fix\n& voice typing",
+                        gradientColors = NoxPalette.SoftWhite,
+                        badgeColor = Color(0xFFA5B4FC),
+                        iconTint = Color(0xFF4F46E5),
+                        badgeText = "অ",
+                        onClick = { onNavigate(AppScreen.LANGUAGES) }
                     )
                 }
 
@@ -434,7 +458,7 @@ fun SettingsHomeScreen(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "Premium Features",
-                        color = Color(0xFF111827),
+                        color = NoxPalette.TextDark,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
@@ -442,10 +466,8 @@ fun SettingsHomeScreen(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                Brush.horizontalGradient(listOf(Color(0xFF6366F1), Color(0xFF9333EA)))
-                            )
-                            .clickable { showProDialog = true }
+                            .background(NoxPalette.CtaGradient)
+                            .noxPressable(onClick = { showProDialog = true }, pressedScale = 0.94f)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -465,18 +487,18 @@ fun SettingsHomeScreen(
                     }
                 }
 
+                // ==================== PREMIUM THEMES SHOWCASE ====================
+                PremiumThemesShowcase(onClick = { onNavigate(AppScreen.THEMES) })
+
                 // Purple Diamond Pro Banner
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .shadow(10.dp, RoundedCornerShape(22.dp), ambientColor = Color(0xFF6D28D9), spotColor = Color(0xFF6D28D9))
+                        .shadow(14.dp, RoundedCornerShape(22.dp), ambientColor = Color(0xFF8B5CF6), spotColor = Color(0xFF6366F1))
                         .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color(0xFF6D28D9), Color(0xFF4F46E5), Color(0xFF4338CA))
-                            )
-                        )
-                        .clickable { showProDialog = true }
+                        .background(NoxPalette.ProBannerGradient)
+                        .border(1.dp, Brush.linearGradient(listOf(NoxPalette.Gold.copy(alpha = 0.7f), Color(0x338B5CF6), NoxPalette.Gold.copy(alpha = 0.4f))), RoundedCornerShape(22.dp))
+                        .noxPressable(onClick = { showProDialog = true }, pressedScale = 0.98f)
                         .padding(horizontal = 14.dp, vertical = 16.dp)
                 ) {
                     Row(
@@ -524,7 +546,7 @@ fun SettingsHomeScreen(
                         Button(
                             onClick = { showProDialog = true },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFFACC15),
+                                containerColor = NoxPalette.Gold,
                                 contentColor = Color(0xFF1C1917)
                             ),
                             shape = RoundedCornerShape(20.dp),
@@ -560,7 +582,7 @@ fun SettingsHomeScreen(
                     Text(
                         text = "Active layout: ${settings.activeLayout.displayName}. Swipe spacebar to switch English / অভ্র / প্রভাত / জাতীয়.",
                         fontSize = 13.sp,
-                        color = Color(0xFF475569)
+                        color = NoxPalette.TextMuted
                     )
                     OutlinedTextField(
                         value = testInput,
@@ -583,7 +605,11 @@ fun SettingsHomeScreen(
             title = { Text("Nox Keyboard Features") },
             text = {
                 Text(
-                    "All core typing, Bangla Avro/Probhat/Jatiyo layouts, Theme Studio, Custom Photo backgrounds, Fonts, Clipboard & Offline Dictionary are unlocked and 100% free in Nox Keyboard!",
+                    if (com.nox.keyboard.data.CloudThemeRepository.isConfigured()) {
+                        "Typing, all Bangla layouts, Banglish engine, Theme Maker, stickers, clipboard and most premium themes are free.\n\nNox Pro unlocks the Glossy 3D collection and selected Live themes — enter your Pro code in Themes."
+                    } else {
+                        "All features — Bangla layouts, Banglish engine, Theme Maker, 60+ premium themes, stickers, clipboard & offline dictionary — are 100% free in Nox Keyboard!"
+                    },
                     fontSize = 14.sp
                 )
             },
@@ -700,96 +726,136 @@ private fun PastelFeatureCard(
     subtitle: String,
     gradientColors: List<Color>,
     badgeColor: Color,
-    iconTint: Color,
+    @Suppress("UNUSED_PARAMETER") iconTint: Color,
     icon: ImageVector? = null,
     badgeText: String? = null,
     onClick: () -> Unit
 ) {
-    val cardShape = RoundedCornerShape(22.dp)
+    val cardShape = RoundedCornerShape(24.dp)
     Box(
         modifier = modifier
-            .height(146.dp)
+            .height(150.dp)
             .clip(cardShape)
-            .background(Color(0x240F172A))
-            .padding(bottom = 4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(cardShape)
-                .background(Brush.linearGradient(gradientColors))
-                .border(
-                    width = 1.2.dp,
-                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.9f), Color.White.copy(alpha = 0.25f))),
-                    shape = cardShape
+            .background(Brush.linearGradient(gradientColors))
+            .background(
+                Brush.radialGradient(
+                    listOf(badgeColor.copy(alpha = 0.22f), Color.Transparent),
+                    center = Offset(40f, 40f),
+                    radius = 320f
                 )
-                .clickable(onClick = onClick)
-                .padding(14.dp)
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            )
+            .border(1.dp, NoxPalette.GlassBorder, cardShape)
+            .noxPressable(onClick = onClick)
+            .padding(15.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NoxJewelBadge(color = badgeColor, icon = icon, badgeText = badgeText, size = 46)
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.07f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x22000000))
-                            .padding(bottom = 2.5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                                .background(badgeColor)
-                                .border(1.2.dp, Color.White.copy(alpha = 0.85f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (icon != null) {
-                                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
-                            } else if (badgeText != null) {
-                                Text(badgeText, color = iconTint, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                            }
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.7f))
-                            .border(1.dp, Color.White, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = Color(0xFF1F2937),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = NoxPalette.TextMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
+            }
 
-                Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
 
+            Text(
+                text = title,
+                color = NoxPalette.TextDark,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = NoxPalette.TextMuted,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun PremiumThemesShowcase(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    val swatches = com.nox.keyboard.data.NoxPremiumThemes.all
+        .filterIndexed { i, _ -> i % 5 == 0 }
+        .take(7)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF1E1838), Color(0xFF120F24))))
+            .border(1.dp, Brush.linearGradient(listOf(NoxPalette.Gold.copy(alpha = 0.55f), Color(0x22FFFFFF))), shape)
+            .noxPressable(onClick = onClick, pressedScale = 0.98f)
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = title,
-                    color = Color(0xFF111827),
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    "${com.nox.keyboard.data.NoxPremiumThemes.all.size}+ Premium Themes",
+                    color = NoxPalette.TextDark,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "Luxe • Live animated • Glossy 3D • Bangladesh",
+                    color = NoxPalette.TextMuted,
+                    fontSize = 11.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    color = Color(0xFF374151),
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(NoxPalette.GoldGradient)
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Text("NEW", color = Color(0xFF1C1408), fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            swatches.forEach { pal ->
+                val bg = pal.bgGradient?.takeIf { it.size >= 2 }?.map { Color(it) }
+                    ?: listOf(Color(pal.keyboardBg), Color(pal.keyboardBg))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Brush.verticalGradient(bg))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(pal.actionKeyBg))
+                    )
+                }
             }
         }
     }

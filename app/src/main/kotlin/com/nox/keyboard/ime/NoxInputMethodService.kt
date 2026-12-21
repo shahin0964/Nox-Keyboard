@@ -70,6 +70,7 @@ import com.nox.keyboard.engine.SuggestionEngine
 import com.nox.keyboard.engine.TranslateEngine
 import com.nox.keyboard.ui.MainActivity
 import com.nox.keyboard.ui.VoicePermissionActivity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -85,9 +86,17 @@ class NoxInputMethodService : InputMethodService(),
     NoxCanvasKeyboardView.Listener,
     TopStripView.Listener,
     ToolsPanelHost.Listener,
-    TranslateBarView.Listener {
+    TranslateBarView.Listener,
+    EmojiSearchBarView.Listener {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, t -> com.nox.keyboard.diag.NoxCrashReporter.recordNonFatal("Keyboard background task", t) }
+    )
+
+    private companion object {
+        const val CLIP_PILL_WINDOW_MS = 15 * 60_000L
+    }
 
     private lateinit var prefsRepo: NoxPreferencesRepository
     private lateinit var userDictStore: UserDictionaryStore
@@ -107,6 +116,9 @@ class NoxInputMethodService : InputMethodService(),
     private var panelHost: ToolsPanelHost? = null
 
     private var isTranslateMode: Boolean = false
+    private var emojiSearchBar: EmojiSearchBarView? = null
+    private var isEmojiSearchMode: Boolean = false
+    private val emojiSearchQuery = StringBuilder()
     private val translateBuffer = StringBuilder()
     private var lastTranslatedOutput: String = ""
     private var translateJob: Job? = null
@@ -178,8 +190,9 @@ class NoxInputMethodService : InputMethodService(),
     override fun onCreate() {
         super.onCreate()
         prefsRepo = NoxPreferencesRepository(this)
-        userDictStore = UserDictionaryStore(this)
-        clipboardStore = ClipboardStore(this)
+        userDictStore = UserDictionaryStore.get(this)
+        clipboardStore = ClipboardStore.get(this)
+        com.nox.keyboard.engine.BanglishLearner.init(this)
         suggestionEngine = SuggestionEngine(userDictStore)
         cachedVibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
@@ -225,8 +238,6 @@ class NoxInputMethodService : InputMethodService(),
         keyboardView?.dismissPopups()
         customBgBitmap?.recycle()
         customBgBitmap = null
-        userDictStore.close()
-        clipboardStore.close()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -284,6 +295,10 @@ class NoxInputMethodService : InputMethodService(),
             listener = this@NoxInputMethodService
             visibility = View.GONE
         }
+        val eBar = EmojiSearchBarView(this).apply {
+            listener = this@NoxInputMethodService
+            visibility = View.GONE
+        }
         val kb = NoxCanvasKeyboardView(this).apply {
             listener = this@NoxInputMethodService
             layoutParams = LinearLayout.LayoutParams(
@@ -304,6 +319,7 @@ class NoxInputMethodService : InputMethodService(),
         kbCol.addView(rBar)
         kbCol.addView(strip)
         kbCol.addView(tBar)
+        kbCol.addView(eBar)
         kbCol.addView(kb)
         kbCol.addView(host)
         kbCol.addView(fBar)
@@ -340,6 +356,7 @@ class NoxInputMethodService : InputMethodService(),
         floatingHandleBar = fBar
         topStrip = strip
         translateBar = tBar
+        emojiSearchBar = eBar
         keyboardView = kb
         panelHost = host
 
@@ -655,6 +672,9 @@ class NoxInputMethodService : InputMethodService(),
         if (isTranslateMode) {
             closeTranslateMode(commit = true)
         }
+        if (isEmojiSearchMode) {
+            closeEmojiSearch(backToEmojiPanel = false)
+        }
         commitComposingIfNeeded(learn = false)
         keyboardView?.dismissPopups()
         stopVoiceRecognition()
@@ -665,6 +685,11 @@ class NoxInputMethodService : InputMethodService(),
     // ==================== NoxCanvasKeyboardView.Listener ====================
 
     override fun onKeyOutput(text: String) {
+        if (isEmojiSearchMode) {
+            emojiSearchQuery.append(text)
+            refreshEmojiSearch()
+            return
+        }
         if (isTranslateMode) {
             handleTranslateKeyOutput(text)
             return
@@ -740,7 +765,7 @@ class NoxInputMethodService : InputMethodService(),
     }
 
     override fun onGlideWord(visitedLetters: String) {
-        if (isTranslateMode || activeLayout != KeyboardLayoutId.ENGLISH) {
+        if (isTranslateMode || isEmojiSearchMode || activeLayout != KeyboardLayoutId.ENGLISH) {
             return
         }
         val ic = currentInputConnection ?: return
@@ -786,6 +811,11 @@ class NoxInputMethodService : InputMethodService(),
             }
 
             KeyAction.BACKSPACE -> {
+                if (isEmojiSearchMode) {
+                    if (emojiSearchQuery.isNotEmpty()) emojiSearchQuery.setLength(emojiSearchQuery.length - 1)
+                    refreshEmojiSearch()
+                    return
+                }
                 if (isTranslateMode) {
                     handleTranslateBackspace()
                     return
@@ -820,6 +850,11 @@ class NoxInputMethodService : InputMethodService(),
             }
 
             KeyAction.SPACE -> {
+                if (isEmojiSearchMode) {
+                    emojiSearchQuery.append(' ')
+                    refreshEmojiSearch()
+                    return
+                }
                 if (isTranslateMode) {
                     handleTranslateSpace()
                     return
@@ -852,6 +887,12 @@ class NoxInputMethodService : InputMethodService(),
             }
 
             KeyAction.ENTER -> {
+                if (isEmojiSearchMode) {
+                    // Enter = send the top result
+                    com.nox.keyboard.engine.EmojiSearchEngine.search(emojiSearchQuery.toString(), 1)
+                        .firstOrNull()?.let { onEmojiSearchPick(it) }
+                    return
+                }
                 if (isTranslateMode) {
                     onTranslateCommitNow()
                     return
@@ -956,6 +997,15 @@ class NoxInputMethodService : InputMethodService(),
 
     override fun onSuggestionClicked(word: String) {
         val ic = currentInputConnection ?: return
+        // Banglish learning: remember the Bangla word picked for this Avro spelling
+        if (activeLayout == KeyboardLayoutId.BN_AVRO && composingRaw.isNotEmpty() && !isSensitiveField &&
+            settings.learnUserWords
+        ) {
+            val raw = composingRaw.toString()
+            if (word != AvroPhoneticEngine.transliterate(raw)) {
+                com.nox.keyboard.engine.BanglishLearner.learn(raw, word)
+            }
+        }
         composingRaw.clear()
         pendingPreKar = null
         ic.commitText("$word ", 1)
@@ -1184,8 +1234,10 @@ class NoxInputMethodService : InputMethodService(),
     }
 
     override fun onInsertText(text: String) {
-        commitComposingIfNeeded(learn = false)
-        currentInputConnection?.commitText(text, 1)
+        runCatching {
+            commitComposingIfNeeded(learn = false)
+            currentInputConnection?.commitText(text, 1)
+        }
     }
 
     override fun onInsertImageUri(uriString: String) {
@@ -1200,14 +1252,47 @@ class NoxInputMethodService : InputMethodService(),
 
     override fun onSendBanglaSticker(item: BanglaStickerItem) {
         onKeyFeedback(true)
+        val editorInfo = currentInputEditorInfo
+        val supported: Array<String> = editorInfo
+            ?.let { ei -> runCatching { EditorInfoCompat.getContentMimeTypes(ei) }.getOrNull() }
+            ?: emptyArray<String>()
+        val format = BanglaStickerEngine.pickFormat(supported)
+        if (format == null) {
+            onInsertText(item.fallbackText)
+            topStrip?.showStatusPill("Stickers not supported here — sent as text")
+            return
+        }
         serviceScope.launch {
             val file = withContext(Dispatchers.IO) {
-                runCatching { BanglaStickerEngine.getOrGenerateAnimatedGif(this@NoxInputMethodService, item) }.getOrNull()
+                runCatching { BanglaStickerEngine.getOrCreateStickerFile(this@NoxInputMethodService, item, format) }.getOrNull()
             }
             if (file != null && file.exists()) {
-                commitMediaFile(file, "image/gif", item.titleBn, item.fallbackText)
+                commitMediaFile(file, format.mime, item.titleBn, item.fallbackText, "Stickers not supported here — sent as text")
             } else {
                 onInsertText(item.fallbackText)
+            }
+        }
+    }
+
+    override fun onSendMySticker(path: String) {
+        onKeyFeedback(true)
+        val editorInfo = currentInputEditorInfo
+        val supported: Array<String> = editorInfo
+            ?.let { ei -> runCatching { EditorInfoCompat.getContentMimeTypes(ei) }.getOrNull() }
+            ?: emptyArray<String>()
+        val format = BanglaStickerEngine.pickFormat(supported)
+        if (format == null) {
+            topStrip?.showStatusPill("This app doesn't accept stickers here")
+            return
+        }
+        serviceScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                BanglaStickerEngine.exportUserSticker(this@NoxInputMethodService, File(path), format)
+            }
+            if (file != null && file.exists()) {
+                commitMediaFile(file, format.mime, "Sticker", "", "This app doesn't accept stickers here")
+            } else {
+                topStrip?.showStatusPill("Could not load sticker")
             }
         }
     }
@@ -1235,7 +1320,13 @@ class NoxInputMethodService : InputMethodService(),
         topStrip?.showStatusPill("Font: $fontName")
     }
 
-    private fun commitMediaFile(file: File, mimeType: String, description: String, fallbackText: String) {
+    private fun commitMediaFile(
+        file: File,
+        mimeType: String,
+        description: String,
+        fallbackText: String,
+        fallbackNotice: String = "App doesn't support GIFs; sent text"
+    ) {
         val contentUri = runCatching {
             FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
         }.getOrNull()
@@ -1244,7 +1335,7 @@ class NoxInputMethodService : InputMethodService(),
         }
         // Fallback for apps that only accept plain text (e.g. SMS/search fields)
         onInsertText(fallbackText)
-        topStrip?.showStatusPill("App doesn't support GIFs; sent text")
+        topStrip?.showStatusPill(fallbackNotice)
     }
 
     private fun commitContentUri(uri: Uri, mimeType: String, description: String): Boolean {
@@ -1272,7 +1363,32 @@ class NoxInputMethodService : InputMethodService(),
         }.getOrDefault(false)
     }
 
+    private var lastScreenshotScanAtMs: Long = 0L
+
+    /** ClipDescription.timestamp is in elapsedRealtime (ms since boot) — convert it to wall-clock time. */
+    private fun clipWallTimeMs(desc: ClipDescription?): Long {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || desc == null) return System.currentTimeMillis()
+        val ts = runCatching { desc.timestamp }.getOrDefault(0L)
+        if (ts <= 0L) return System.currentTimeMillis()
+        val ageMs = (android.os.SystemClock.elapsedRealtime() - ts).coerceAtLeast(0L)
+        return System.currentTimeMillis() - ageMs
+    }
+
+    private fun isSensitiveClip(desc: ClipDescription?): Boolean {
+        val extras = runCatching { desc?.extras }.getOrNull() ?: return false
+        return extras.getBoolean("android.content.extra.IS_SENSITIVE", false)
+    }
+
     private fun syncSystemClipboard(showPillIfNew: Boolean): Boolean {
+        return try {
+            syncSystemClipboardInternal(showPillIfNew)
+        } catch (t: Throwable) {
+            com.nox.keyboard.diag.NoxCrashReporter.recordNonFatal("Clipboard sync", t)
+            false
+        }
+    }
+
+    private fun syncSystemClipboardInternal(showPillIfNew: Boolean): Boolean {
         if (!settings.clipboardEnabled || isSensitiveField) {
             topStrip?.clearClipboardSuggestion()
             return false
@@ -1288,78 +1404,104 @@ class NoxInputMethodService : InputMethodService(),
                 foundClip = true
                 val item = clip.getItemAt(0)
                 val desc = clip.description
-                val clipTimestamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    desc?.timestamp ?: 0L
+                val clipWallTime = clipWallTimeMs(desc)
+                val clipStamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    runCatching { desc?.timestamp ?: 0L }.getOrDefault(0L)
                 } else {
                     0L
                 }
 
-                // 1. Check for Image / Screenshot URI in system clipboard
+                // Passwords / OTPs copied from password managers are marked sensitive (Android 13+):
+                // never store them or show them in the suggestion bar (same as Gboard).
+                if (isSensitiveClip(desc)) {
+                    return@runCatching
+                }
+
+                // 1. Image / screenshot URI in the system clipboard
                 val uri = item?.uri
                 val isImageClip = (desc != null && desc.hasMimeType("image/*")) ||
                     (uri != null && runCatching { contentResolver.getType(uri)?.startsWith("image/") == true }.getOrDefault(false))
 
                 if (isImageClip && uri != null) {
                     val uriStr = uri.toString()
-                    signature = "IMG:$uriStr:$clipTimestamp"
+                    signature = "IMG:$uriStr:$clipStamp"
                     if (signature != lastSeenClipSignature) {
                         savedItem = clipboardStore.addImageClip(uriStr, "Screenshot")
                         lastSeenClipSignature = signature
-                        lastClipCapturedAtMs = if (clipTimestamp > 0L) clipTimestamp else System.currentTimeMillis()
+                        lastClipCapturedAtMs = clipWallTime
                         lastCapturedClipItem = savedItem
                     } else {
-                        savedItem = lastCapturedClipItem ?: clipboardStore.getAllClips(settings.clipboardRetentionHours).firstOrNull()
+                        savedItem = lastCapturedClipItem
                     }
                 } else if (item != null) {
                     val rawText = when {
                         !item.text.isNullOrBlank() -> item.text.toString()
-                        !item.htmlText.isNullOrBlank() -> HtmlCompat.fromHtml(item.htmlText, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+                        !item.htmlText.isNullOrBlank() -> runCatching {
+                            HtmlCompat.fromHtml(item.htmlText, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+                        }.getOrDefault("")
                         else -> runCatching { item.coerceToText(this)?.toString() }.getOrNull().orEmpty()
                     }.trim()
 
                     if (rawText.isNotBlank()) {
-                        signature = "TXT:${rawText.hashCode()}:$clipTimestamp"
+                        signature = "TXT:${rawText.hashCode()}:${rawText.length}:$clipStamp"
                         if (signature != lastSeenClipSignature) {
                             savedItem = clipboardStore.addClip(rawText)
+                                // Very long clips aren't stored, but still offer the 1-tap paste pill
+                                ?: ClipboardItem(
+                                    id = -1L,
+                                    text = rawText,
+                                    pinned = false,
+                                    createdAt = clipWallTime,
+                                    clipType = ClipboardStore.detectClipType(rawText)
+                                )
                             lastSeenClipSignature = signature
-                            lastClipCapturedAtMs = if (clipTimestamp > 0L) clipTimestamp else System.currentTimeMillis()
+                            lastClipCapturedAtMs = clipWallTime
                             lastCapturedClipItem = savedItem
                         } else {
-                            savedItem = lastCapturedClipItem ?: clipboardStore.getAllClips(settings.clipboardRetentionHours).firstOrNull()
+                            savedItem = lastCapturedClipItem
                         }
                     }
                 }
             }
         }
 
-        // 2. Also detect recent Power+VolDown screenshots via MediaStore if newer than last captured clip
-        if (settings.clipboardScreenshots && ScreenshotHelper.hasMediaPermission(this)) {
-            val recentShot = ScreenshotHelper.findRecentScreenshotUri(this, maxAgeMs = 120_000L)
+        // 2. Recent Power+VolDown screenshots via MediaStore (throttled: max once every 2s)
+        val now = System.currentTimeMillis()
+        if (settings.clipboardScreenshots && now - lastScreenshotScanAtMs > 2_000L &&
+            ScreenshotHelper.hasMediaPermission(this)
+        ) {
+            lastScreenshotScanAtMs = now
+            val recentShot = runCatching { ScreenshotHelper.findRecentScreenshotUri(this, maxAgeMs = 120_000L) }.getOrNull()
             if (recentShot != null) {
                 val (shotUri, shotTimeMs) = recentShot
                 val shotSig = "IMG:$shotUri:$shotTimeMs"
                 if (shotSig != lastSeenClipSignature && shotTimeMs >= lastClipCapturedAtMs) {
-                    savedItem = clipboardStore.addImageClip(shotUri, "Screenshot")
-                    lastSeenClipSignature = shotSig
-                    lastClipCapturedAtMs = shotTimeMs
-                    lastCapturedClipItem = savedItem
-                    signature = shotSig
-                    foundClip = true
+                    val shotItem = clipboardStore.addImageClip(shotUri, "Screenshot")
+                    if (shotItem != null) {
+                        savedItem = shotItem
+                        lastSeenClipSignature = shotSig
+                        lastClipCapturedAtMs = shotTimeMs
+                        lastCapturedClipItem = shotItem
+                        signature = shotSig
+                        foundClip = true
+                    }
                 }
             }
         }
 
         if (activePanel == ToolPanelType.CLIPBOARD) {
-            panelHost?.showClipboard(
-                palette,
-                clipboardStore.getAllClips(settings.clipboardRetentionHours),
-                settings.clipboardEnabled
-            )
+            runCatching {
+                panelHost?.showClipboard(
+                    palette,
+                    clipboardStore.getAllClips(settings.clipboardRetentionHours),
+                    settings.clipboardEnabled
+                )
+            }
         }
 
-        // Show Gboard-style 1-tap Clipboard Suggestion Pill on top bar for recent copies (up to 15 mins)
+        // Gboard-style 1-tap paste pill in the suggestion bar for anything copied in the last 15 min
         val clipItem = savedItem
-        val isRecent = (System.currentTimeMillis() - lastClipCapturedAtMs) <= 900_000L
+        val isRecent = (System.currentTimeMillis() - lastClipCapturedAtMs) in 0L..CLIP_PILL_WINDOW_MS
         if (showPillIfNew && clipItem != null && isRecent && signature.isNotEmpty() &&
             signature != dismissedClipSignature && composingRaw.isEmpty()
         ) {
@@ -1367,12 +1509,13 @@ class NoxInputMethodService : InputMethodService(),
                 ClipItemType.IMAGE -> "🖼️" to "Screenshot"
                 ClipItemType.URL -> "🔗" to clipItem.text.removePrefix("https://").removePrefix("http://")
                 ClipItemType.CODE -> "🔢" to clipItem.text
-                ClipItemType.TEXT -> "📋" to clipItem.text.replace('\n', ' ')
+                ClipItemType.TEXT -> "📋" to clipItem.text
             }
+            val cleanPreview = preview.replace('\n', ' ').replace('\r', ' ').trim().take(80)
             val currentSig = signature
             topStrip?.showClipboardSuggestion(
                 icon = icon,
-                label = preview,
+                label = cleanPreview,
                 forceShow = true,
                 onPaste = {
                     dismissedClipSignature = currentSig
@@ -1381,11 +1524,16 @@ class NoxInputMethodService : InputMethodService(),
                     } else {
                         onInsertText(clipItem.text)
                     }
+                    updateSuggestions()
                 },
                 onDismiss = {
                     dismissedClipSignature = currentSig
+                    updateSuggestions()
                 }
             )
+        } else if (!isRecent && topStrip?.hasPendingClipboardPill() == true) {
+            // Old copy: drop the stale pill so normal suggestions come back
+            topStrip?.clearClipboardSuggestion()
         }
         return foundClip
     }
@@ -1403,27 +1551,36 @@ class NoxInputMethodService : InputMethodService(),
         openPanel(panel)
     }
 
+    private fun refreshClipboardPanel(): Int {
+        val items = clipboardStore.getAllClips(settings.clipboardRetentionHours)
+        runCatching { panelHost?.showClipboard(palette, items, settings.clipboardEnabled) }
+        return items.size
+    }
+
     override fun onToggleClipboardPin(id: Long) {
+        onKeyFeedback(true)
         clipboardStore.togglePin(id)
-        panelHost?.showClipboard(palette, clipboardStore.getAllClips(settings.clipboardRetentionHours), settings.clipboardEnabled)
+        refreshClipboardPanel()
     }
 
     override fun onDeleteClipboardItem(id: Long) {
+        onKeyFeedback(true)
         clipboardStore.deleteClip(id)
-        panelHost?.showClipboard(palette, clipboardStore.getAllClips(settings.clipboardRetentionHours), settings.clipboardEnabled)
+        refreshClipboardPanel()
     }
 
     override fun onClearClipboard() {
+        onKeyFeedback(true)
         clipboardStore.clearUnpinned()
-        panelHost?.showClipboard(palette, clipboardStore.getAllClips(settings.clipboardRetentionHours), settings.clipboardEnabled)
+        refreshClipboardPanel()
+        topStrip?.showStatusPill("Unpinned clips cleared")
     }
 
     override fun onRefreshClipboard() {
         onKeyFeedback(true)
         val got = syncSystemClipboard(showPillIfNew = false)
-        val items = clipboardStore.getAllClips(settings.clipboardRetentionHours)
-        panelHost?.showClipboard(palette, items, settings.clipboardEnabled)
-        topStrip?.showStatusPill(if (got) "Clipboard synced (${items.size})" else "No new system clip")
+        val count = refreshClipboardPanel()
+        topStrip?.showStatusPill(if (got) "Clipboard synced ($count)" else "No new system clip")
     }
 
     override fun onCursorMove(dx: Int, dy: Int, selecting: Boolean) {
@@ -1495,6 +1652,53 @@ class NoxInputMethodService : InputMethodService(),
         composingRaw.clear()
         lastTranslatedOutput = ""
         translateBar?.updateBuffer("", "")
+    }
+
+    // ==================== Emoji search (v1.1.0) ====================
+    override fun onOpenEmojiSearch() {
+        onKeyFeedback(true)
+        commitComposingIfNeeded(learn = true)
+        if (isTranslateMode) closeTranslateMode(commit = true)
+        isEmojiSearchMode = true
+        emojiSearchQuery.clear()
+        activePanel = ToolPanelType.NONE
+        panelHost?.visibility = View.GONE
+        topStrip?.visibility = View.GONE
+        keyboardView?.visibility = View.VISIBLE
+        // Keywords are English, Banglish and Bangla, so any layout can search
+        emojiSearchBar?.applyTheme(palette)
+        emojiSearchBar?.visibility = View.VISIBLE
+        refreshEmojiSearch()
+    }
+
+    private fun refreshEmojiSearch() {
+        val q = emojiSearchQuery.toString()
+        val raw = com.nox.keyboard.engine.EmojiSearchEngine.search(q)
+        // Avro users may type Banglish: also search the Bangla conversion
+        val results = if (raw.size < 6 && activeLayout == KeyboardLayoutId.BN_AVRO && q.isNotBlank()) {
+            (raw + com.nox.keyboard.engine.EmojiSearchEngine.search(AvroPhoneticEngine.transliterate(q.trim()))).distinct()
+        } else raw
+        emojiSearchBar?.update(q, if (q.isBlank()) com.nox.keyboard.engine.EmojiSearchEngine.popular else results)
+    }
+
+    override fun onEmojiSearchPick(emoji: String) {
+        onKeyFeedback(false)
+        runCatching { currentInputConnection?.commitText(emoji, 1) }
+        panelHost?.recordRecentEmojiPublic(emoji)
+    }
+
+    override fun onEmojiSearchClose() {
+        onKeyFeedback(true)
+        closeEmojiSearch(backToEmojiPanel = true)
+    }
+
+    private fun closeEmojiSearch(backToEmojiPanel: Boolean) {
+        isEmojiSearchMode = false
+        emojiSearchQuery.clear()
+        emojiSearchBar?.visibility = View.GONE
+        topStrip?.visibility = View.VISIBLE
+        topStrip?.applyTheme(palette, ToolPanelType.NONE)
+        if (backToEmojiPanel) openPanel(ToolPanelType.EMOJI)
     }
 
     private fun openTranslateMode() {
@@ -1618,6 +1822,9 @@ class NoxInputMethodService : InputMethodService(),
     // ==================== Internal helpers ====================
 
     private fun openPanel(panel: ToolPanelType) {
+        if (isEmojiSearchMode) {
+            closeEmojiSearch(backToEmojiPanel = false)
+        }
         if (panel == ToolPanelType.TRANSLATE) {
             openTranslateMode()
             return
@@ -1655,13 +1862,18 @@ class NoxInputMethodService : InputMethodService(),
                 ToolPanelType.FONTS -> host.showFonts(palette, settings.typingFontId)
                 ToolPanelType.TRANSLATE -> host.showTranslate(palette, activeLayout)
                 ToolPanelType.CLIPBOARD -> {
-                    syncSystemClipboard(showPillIfNew = false)
+                    // Show saved history first, then pull the latest system clip.
+                    // Any failure falls back to an empty panel instead of crashing the keyboard.
                     runCatching {
-                        val items = clipboardStore.getAllClips(settings.clipboardRetentionHours)
-                        host.showClipboard(palette, items, settings.clipboardEnabled)
+                        host.showClipboard(
+                            palette,
+                            clipboardStore.getAllClips(settings.clipboardRetentionHours),
+                            settings.clipboardEnabled
+                        )
                     }.onFailure {
-                        host.showClipboard(palette, emptyList(), settings.clipboardEnabled)
+                        runCatching { host.showClipboard(palette, emptyList(), settings.clipboardEnabled) }
                     }
+                    syncSystemClipboard(showPillIfNew = false)
                     // Also re-sync shortly after panel opens in case focus stabilized slightly late
                     serviceScope.launch {
                         delay(180L)
@@ -1901,7 +2113,22 @@ class NoxInputMethodService : InputMethodService(),
         )
     }
 
-    private fun startVoiceRecognition() {
+    private var voiceLanguageTag: String = "bn-BD"
+    private var voiceFallbackTried = false
+    private var voiceLiveText = ""
+
+    private fun voiceErrorMessage(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+            "No internet — Bangla voice needs internet (or the offline Bangla pack in Google app)."
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+            "Didn't catch that. Tap the orb and speak again."
+        SpeechRecognizer.ERROR_AUDIO -> "Microphone problem. Try again."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Voice service is busy. Try again in a moment."
+        else -> "Could not hear clearly. Tap to try again."
+    }
+
+    private fun startVoiceRecognition(languageTag: String? = null) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             panelHost?.showVoice(palette, "Microphone permission required. Please grant access.", false)
             val intent = Intent(this, VoicePermissionActivity::class.java).apply {
@@ -1915,16 +2142,24 @@ class NoxInputMethodService : InputMethodService(),
             return
         }
         stopVoiceRecognition()
+        if (languageTag == null) {
+            voiceLanguageTag = if (activeLayout.isBengali) "bn-BD" else "en-US"
+            voiceFallbackTried = false
+        } else {
+            voiceLanguageTag = languageTag
+        }
+        voiceLiveText = ""
         val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(this) }.getOrNull()
         if (recognizer == null) {
             panelHost?.showVoice(palette, "Voice input is unavailable on this device.", false)
             return
         }
         speechRecognizer = recognizer
+        val langLabel = if (voiceLanguageTag.startsWith("bn")) "বাংলা" else "English"
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 isVoiceListening = true
-                panelHost?.showVoice(palette, "Listening (${activeLayout.spaceLabel})…", true)
+                panelHost?.showVoice(palette, "Listening… ($langLabel)", true)
             }
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = Unit
@@ -1935,22 +2170,46 @@ class NoxInputMethodService : InputMethodService(),
             }
             override fun onError(error: Int) {
                 isVoiceListening = false
-                panelHost?.showVoice(palette, "Could not hear clearly. Tap to try again.", false)
+                runCatching { currentInputConnection?.finishComposingText() }
+                // Some phones don't have bn-BD: retry once with bn-IN (same Bangla language)
+                if (voiceLanguageTag == "bn-BD" && !voiceFallbackTried &&
+                    (error == SpeechRecognizer.ERROR_CLIENT || error == 12 /* LANGUAGE_NOT_SUPPORTED */ ||
+                        error == 13 /* LANGUAGE_UNAVAILABLE */)
+                ) {
+                    voiceFallbackTried = true
+                    serviceScope.launch { startVoiceRecognition("bn-IN") }
+                    return
+                }
+                panelHost?.showVoice(palette, voiceErrorMessage(error), false)
             }
             override fun onResults(results: Bundle?) {
                 isVoiceListening = false
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                val ic = currentInputConnection
                 if (!text.isNullOrBlank()) {
-                    commitComposingIfNeeded(learn = false)
-                    currentInputConnection?.commitText("$text ", 1)
-                    panelHost?.showVoice(palette, "Inserted: \"$text\"", false)
+                    if (voiceLiveText.isNotEmpty()) {
+                        // Replace the live (grey) text with the final result
+                        ic?.setComposingText(text, 1)
+                        ic?.finishComposingText()
+                        ic?.commitText(" ", 1)
+                    } else {
+                        commitComposingIfNeeded(learn = false)
+                        ic?.commitText("$text ", 1)
+                    }
+                    panelHost?.showVoice(palette, "✓ $text", false)
                 } else {
+                    ic?.finishComposingText()
                     panelHost?.showVoice(palette, "No speech detected. Tap to speak.", false)
                 }
+                voiceLiveText = ""
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 if (!partial.isNullOrBlank()) {
+                    // Words appear in the text box live while you speak
+                    if (voiceLiveText.isEmpty()) commitComposingIfNeeded(learn = false)
+                    voiceLiveText = partial
+                    runCatching { currentInputConnection?.setComposingText(partial, 1) }
                     panelHost?.showVoice(palette, partial, true)
                 }
             }
@@ -1959,14 +2218,27 @@ class NoxInputMethodService : InputMethodService(),
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (activeLayout.isBengali) "bn-BD" else "en-US")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceLanguageTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, voiceLanguageTag)
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, voiceLanguageTag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            // Give people time to think between words
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
         }
-        runCatching { recognizer.startListening(intent) }
+        runCatching { recognizer.startListening(intent) }.onFailure {
+            panelHost?.showVoice(palette, "Voice input could not start. Try again.", false)
+        }
     }
 
     private fun stopVoiceRecognition() {
         isVoiceListening = false
+        if (voiceLiveText.isNotEmpty()) {
+            runCatching { currentInputConnection?.finishComposingText() }
+            voiceLiveText = ""
+        }
         runCatching {
             speechRecognizer?.stopListening()
             speechRecognizer?.destroy()

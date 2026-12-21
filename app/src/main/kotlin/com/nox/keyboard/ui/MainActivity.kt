@@ -7,17 +7,14 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -49,7 +46,9 @@ enum class AppScreen {
     CLIPBOARD_SETTINGS,
     PREFERENCES,
     PRIVACY,
-    ABOUT
+    ABOUT,
+    CRASH_REPORTS,
+    STICKER_MAKER
 }
 
 class MainActivity : ComponentActivity() {
@@ -61,10 +60,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Dark premium UI everywhere → always light status/navigation bar icons
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         prefsRepo = NoxPreferencesRepository(this)
-        userDictStore = UserDictionaryStore(this)
-        clipboardStore = ClipboardStore(this)
+        userDictStore = UserDictionaryStore.get(this)
+        clipboardStore = ClipboardStore.get(this)
 
         val initialScreen = parseStartScreen(intent)
 
@@ -103,36 +106,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onDestroy() {
-        userDictStore.close()
-        clipboardStore.close()
-        super.onDestroy()
-    }
 }
 
 @Composable
 private fun NoxAppTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val colorScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        dark -> darkColorScheme(
-            primary = Color(0xFF2DD4BF),
-            onPrimary = Color(0xFF042F2E),
-            secondary = Color(0xFF5EEAD4),
-            background = Color(0xFF0F1317),
-            surface = Color(0xFF171C22)
-        )
-        else -> lightColorScheme(
-            primary = Color(0xFF0D9488),
-            onPrimary = Color.White,
-            secondary = Color(0xFF0F766E),
-            background = Color(0xFFF5F7FA),
-            surface = Color.White
-        )
-    }
+    // One consistent "Midnight Luxe" scheme (dialogs, text fields, sliders) on every phone.
+    val colorScheme = darkColorScheme(
+        primary = Color(0xFFA78BFA),
+        onPrimary = Color(0xFF1A0B3D),
+        primaryContainer = Color(0xFF3B2A7A),
+        onPrimaryContainer = Color(0xFFEDE9FE),
+        secondary = Color(0xFF22D3EE),
+        onSecondary = Color(0xFF032830),
+        tertiary = Color(0xFFF5C451),
+        background = Color(0xFF070A18),
+        onBackground = Color(0xFFF1F4FF),
+        surface = Color(0xFF111530),
+        onSurface = Color(0xFFF1F4FF),
+        surfaceVariant = Color(0xFF1B2042),
+        onSurfaceVariant = Color(0xFF9AA4C4),
+        surfaceContainer = Color(0xFF141936),
+        surfaceContainerHigh = Color(0xFF181D3D),
+        surfaceContainerHighest = Color(0xFF1E2447),
+        outline = Color(0xFF3A4170),
+        outlineVariant = Color(0xFF262C52)
+    )
     MaterialTheme(colorScheme = colorScheme, content = content)
 }
 
@@ -181,7 +179,8 @@ private fun NoxCompanionRoot(
         AppScreen.CLIPBOARD_SETTINGS,
         AppScreen.PREFERENCES,
         AppScreen.PRIVACY,
-        AppScreen.ABOUT
+        AppScreen.ABOUT,
+        AppScreen.CRASH_REPORTS
     )
 
     BackHandler(enabled = currentScreen != AppScreen.HOME && currentScreen != AppScreen.ONBOARDING) {
@@ -283,6 +282,16 @@ private fun NoxCompanionRoot(
 
         AppScreen.ABOUT -> AboutScreen(
             onBack = { currentScreen = AppScreen.SETTINGS },
+            onNavigate = { currentScreen = it }
+        )
+
+        AppScreen.CRASH_REPORTS -> CrashReportsScreen(
+            onBack = { currentScreen = AppScreen.SETTINGS },
+            onNavigate = { currentScreen = it }
+        )
+
+        AppScreen.STICKER_MAKER -> StickerMakerScreen(
+            onBack = { currentScreen = AppScreen.HOME },
             onNavigate = { currentScreen = it }
         )
     }
