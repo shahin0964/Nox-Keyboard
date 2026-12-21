@@ -15,7 +15,7 @@ object CalcEngine {
 
     /** Evaluates [expr] ("12+3×(4−1)") → result text, or null if it is not a full expression. */
     fun evaluate(expr: String): String? {
-        val clean = expr.replace('×', '*').replace('÷', '/').replace('−', '-').replace(',', "")
+        val clean = expr.replace('×', '*').replace('÷', '/').replace('−', '-').replace(",", "")
             .let { BanglaConverter.toEnglishDigits(it) }.trim()
         if (clean.isEmpty()) return null
         return runCatching {
